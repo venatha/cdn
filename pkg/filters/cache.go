@@ -17,6 +17,11 @@ type CacheFilter struct {
 }
 
 func (cf *CacheFilter) HandleRequest(c *Context, next HandlerFunc) {
+	if c.Request.Method != http.MethodGet {
+		next(c)
+		return
+	}
+
 	key := cf.buildCacheKey(c)
 	c.Set("cache_key", key)
 
@@ -26,30 +31,14 @@ func (cf *CacheFilter) HandleRequest(c *Context, next HandlerFunc) {
 
 		c.Response = &Response{
 			StatusCode: status,
-			Header:     header,
+			Header:     header.Clone(),
 			Body:       body,
 		}
 		next(c)
 		return
 	}
 	log.Println("[MISS] ", key)
-	next(c)
-}
 
-func (cf *CacheFilter) HandleResponse(c *Context, next HandlerFunc) {
-	if c.Response == nil || c.Response.StatusCode != 200 {
-		next(c)
-		return
-	}
-
-	k, ok := c.Get("cache_key")
-	if !ok {
-		next(c)
-		return
-	}
-
-	_, _ = parseCacheControl(c.Response.Header)
-	
 	var shouldCache = false
 	for ce := 0; ce < len(cf.enableExtensions); ce++ {
 		if strings.HasSuffix(c.Request.URL.Path, cf.enableExtensions[ce]) {
@@ -62,27 +51,27 @@ func (cf *CacheFilter) HandleResponse(c *Context, next HandlerFunc) {
 		return
 	}
 
+	c.CaptureLimit = maxCacheBodySize
+	next(c)
+
+	if c.Response == nil || c.Response.StatusCode != http.StatusOK || !c.Response.Captured {
+		return
+	}
+
+	_, _ = parseCacheControl(c.Response.Header)
+
 	cf.cache.Set(
-		k.(string),
+		key,
 		c.Response.StatusCode,
-		c.Response.Header,
+		c.Response.Header.Clone(),
 		c.Response.Body,
 		cf.TTL,
 	)
-
-	next(c)
 }
 
 func (cf *CacheFilter) buildCacheKey(c *Context) string {
 	u := c.Request.URL
-	key := c.Request.Host + u.Path
-
-	q := u.Query()
-	var parts []string
-	for k, v := range q {
-		parts = append(parts, k+"="+strings.Join(v, ","))
-	}
-	key += "?" + strings.Join(parts, "&")
+	key := c.Request.Host + u.Path + "?" + u.Query().Encode()
 	hashSum := sha256.Sum256([]byte(key))
 	hash := hex.EncodeToString(hashSum[:])
 	return hash
@@ -120,6 +109,8 @@ func parseCacheControl(h http.Header) (time.Duration, bool) {
 	*/
 	return 0, false
 }
+
+const maxCacheBodySize = 10 << 20
 
 var globalCache *cache.HybridCache
 

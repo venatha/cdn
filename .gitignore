@@ -1,5 +1,7 @@
-edge
+/edge
 cert.pem
 key.pem
 default.etcd
 .idea
+tmp
+.DS_Store

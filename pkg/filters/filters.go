@@ -3,17 +3,19 @@ package filters
 import "net/http"
 
 type Context struct {
-	Writer   http.ResponseWriter
-	Request  *http.Request
-	Site     interface{} // Will be *config.Site at runtime
-	Vars     map[string]any
-	Response *Response
+	Writer       http.ResponseWriter
+	Request      *http.Request
+	Site         interface{} // Will be *config.Site at runtime
+	Vars         map[string]any
+	Response     *Response
+	CaptureLimit int
 }
 
 type Response struct {
 	StatusCode int
 	Header     http.Header
 	Body       []byte
+	Captured   bool
 }
 
 func (c *Context) Set(k string, v any) {

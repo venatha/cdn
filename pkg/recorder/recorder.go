@@ -5,34 +5,62 @@ import (
 	"net/http"
 )
 
-func NewRecorder() *ResponseRecorder {
+func NewRecorder(w http.ResponseWriter, c *filters.Context, onHeader filters.HandlerFunc) *ResponseRecorder {
 	return &ResponseRecorder{
-		header: make(http.Header),
-		status: 200,
+		ResponseWriter: w,
+		c:              c,
+		onHeader:       onHeader,
 	}
 }
 
 type ResponseRecorder struct {
-	header http.Header
-	body   []byte
-	status int
-}
-
-func (r *ResponseRecorder) Header() http.Header { return r.header }
-
-func (r *ResponseRecorder) Write(b []byte) (int, error) {
-	r.body = append(r.body, b...)
-	return len(b), nil
+	http.ResponseWriter
+	c           *filters.Context
+	onHeader    filters.HandlerFunc
+	wroteHeader bool
 }
 
 func (r *ResponseRecorder) WriteHeader(statusCode int) {
-	r.status = statusCode
+	if r.wroteHeader {
+		return
+	}
+	if statusCode >= 100 && statusCode < 200 && statusCode != http.StatusSwitchingProtocols {
+		r.ResponseWriter.WriteHeader(statusCode)
+		return
+	}
+	r.wroteHeader = true
+
+	r.c.Response = &filters.Response{
+		StatusCode: statusCode,
+		Header:     r.ResponseWriter.Header(),
+		Captured:   r.c.CaptureLimit > 0,
+	}
+	r.onHeader(r.c)
+	r.ResponseWriter.WriteHeader(statusCode)
 }
 
-func (r *ResponseRecorder) ToResponse() *filters.Response {
-	return &filters.Response{
-		StatusCode: r.status,
-		Header:     r.header,
-		Body:       r.body,
+func (r *ResponseRecorder) Write(b []byte) (int, error) {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
 	}
+
+	resp := r.c.Response
+	if resp.Captured {
+		if len(resp.Body)+len(b) > r.c.CaptureLimit {
+			resp.Captured = false
+			resp.Body = nil
+		} else {
+			resp.Body = append(resp.Body, b...)
+		}
+	}
+
+	n, err := r.ResponseWriter.Write(b)
+	if err != nil {
+		resp.Captured = false
+	}
+	return n, err
+}
+
+func (r *ResponseRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
 }

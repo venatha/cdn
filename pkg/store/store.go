@@ -3,15 +3,30 @@ package store
 import (
 	"cdn/pkg/filters"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"net/http"
+	"net/http/httputil"
 	"net/url"
+	"path"
+	"strings"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
-const prefix = "/cdn/domains/"
+const (
+	rootPrefix   = "/cdn/"
+	domainPrefix = "/cdn/domains/"
+	certPrefix   = "/cdn/certs/"
+)
+
+var (
+	transport         = newTransport(false)
+	insecureTransport = newTransport(true)
+)
 
 type Store struct {
 	cli *clientv3.Client
@@ -27,57 +42,110 @@ func NewStore(etcdHosts []string) *Store {
 	return &Store{cli: cli}
 }
 
-func (s *Store) LoadAll() error {
-	resp, err := s.cli.Get(context.Background(), prefix, clientv3.WithPrefix())
+func newTransport(skipVerify bool) *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = 64
+	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: skipVerify}
+	return t
+}
+
+func (s *Store) LoadAll() (int64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	resp, err := s.cli.Get(ctx, rootPrefix, clientv3.WithPrefix())
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	rt := &Runtime{
 		Domains: map[string]*Site{},
+		Certs:   map[string]*tls.Certificate{},
 	}
+	pems := map[string]map[string][]byte{}
 
 	for _, kv := range resp.Kvs {
-		log.Info("Loading domain: ", string(kv.Key[len(prefix):]), "")
-		var d DomainConfig
-		if err := json.Unmarshal(kv.Value, &d); err != nil {
-			log.WithError(err).Error("Failed to unmarshal domain config")
-			continue
-		}
+		key := string(kv.Key)
 
-		u, err := url.Parse(d.Origin)
+		switch {
+		case strings.HasPrefix(key, domainPrefix):
+			log.Info("Loading domain: ", strings.TrimPrefix(key, domainPrefix))
+			var d DomainConfig
+			if err := json.Unmarshal(kv.Value, &d); err != nil {
+				log.WithError(err).Error("Failed to unmarshal domain config")
+				continue
+			}
+
+			site, err := s.buildSite(d)
+			if err != nil {
+				log.WithError(err).Error("Cannot build site for domain: ", d.Domain)
+				continue
+			}
+			rt.Domains[d.Domain] = site
+
+		case strings.HasPrefix(key, certPrefix):
+			domain, part := path.Split(strings.TrimPrefix(key, certPrefix))
+			domain = strings.TrimSuffix(domain, "/")
+			if pems[domain] == nil {
+				pems[domain] = map[string][]byte{}
+			}
+			pems[domain][part] = kv.Value
+		}
+	}
+
+	for domain, p := range pems {
+		cert, err := tls.X509KeyPair(p["cert"], p["key"])
 		if err != nil {
-			log.WithError(err).Error("Failed to parse domain origin")
+			log.WithError(err).Error("Failed to load certificate for domain: ", domain)
 			continue
 		}
-
-		site := s.buildSite(d)
-		if site == nil {
-			log.Info("Cannot build site for domain: ", d.Domain)
-			continue
-		}
-
-		site.Origin = u
-		rt.Domains[d.Domain] = site
+		rt.Certs[domain] = &cert
 	}
 
 	SetRuntime(rt)
-	return nil
+	return resp.Header.Revision, nil
 }
 
 func (s *Store) Watch() {
-	ch := s.cli.Watch(context.Background(), prefix, clientv3.WithPrefix())
+	rev, err := s.LoadAll()
 	go func() {
-		for range ch {
-			_ = s.LoadAll()
+		for {
+			if err != nil {
+				log.WithError(err).Error("Failed to load config, retrying")
+				time.Sleep(5 * time.Second)
+				rev, err = s.LoadAll()
+				continue
+			}
+
+			s.watch(rev)
+			log.Warn("Config watch closed, reloading")
+			time.Sleep(time.Second)
+			rev, err = s.LoadAll()
 		}
 	}()
 }
 
-func (s *Store) buildSite(cfg DomainConfig) *Site {
+func (s *Store) watch(rev int64) {
+	ctx, cancel := context.WithCancel(clientv3.WithRequireLeader(context.Background()))
+	defer cancel()
+
+	ch := s.cli.Watch(ctx, rootPrefix, clientv3.WithPrefix(), clientv3.WithRev(rev+1))
+	for resp := range ch {
+		if err := resp.Err(); err != nil {
+			log.WithError(err).Error("Config watch failed")
+			return
+		}
+		if _, err := s.LoadAll(); err != nil {
+			log.WithError(err).Error("Failed to reload config")
+			return
+		}
+	}
+}
+
+func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 	target, err := url.Parse(cfg.Origin)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 
 	var reqFilters []filters.RequestFilter
@@ -101,28 +169,17 @@ func (s *Store) buildSite(cfg DomainConfig) *Site {
 		}
 	}
 
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.Transport = transport
+	if cfg.OriginSkipVerify {
+		proxy.Transport = insecureTransport
+	}
+
 	return &Site{
 		Config:      cfg,
 		Origin:      target,
+		Proxy:       proxy,
 		ReqFilters:  reqFilters,
 		RespFilters: respFilters,
-	}
-}
-
-func (s *Store) GetCert(domain string) (certPEM, keyPEM []byte, err error) {
-	ctx := context.Background()
-
-	// Get cert
-	certResp, err := s.cli.Get(ctx, "/cdn/certs/"+domain+"/cert")
-	if err != nil || len(certResp.Kvs) == 0 {
-		return nil, nil, err
-	}
-
-	// Get key
-	keyResp, err := s.cli.Get(ctx, "/cdn/certs/"+domain+"/key")
-	if err != nil || len(keyResp.Kvs) == 0 {
-		return nil, nil, err
-	}
-
-	return certResp.Kvs[0].Value, keyResp.Kvs[0].Value, nil
+	}, nil
 }
