@@ -19,7 +19,7 @@ func (h *HeaderFilter) HandleResponse(c *Context, next HandlerFunc) {
 }
 
 func init() {
-	Register("headers", func(cfg map[string]any) (any, error) {
+	Register("headers", PhaseTransform, func(cfg map[string]any) (any, error) {
 		h := map[string]string{}
 		for k, v := range cfg {
 			if s, ok := v.(string); ok {

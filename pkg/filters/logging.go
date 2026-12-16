@@ -1,32 +1,25 @@
 package filters
 
 import (
-	"log"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 )
 
 type LoggingFilter struct{}
 
-func (l *LoggingFilter) HandleRequest(c *Context, next HandlerFunc) {
-	start := time.Now()
-	log.Println("[REQ]", c.Request.Host, c.Request.URL.Path)
-	c.Set("request_start", start)
-	next(c)
-}
-
 func (l *LoggingFilter) HandleResponse(c *Context, next HandlerFunc) {
-	next(c)
-
-	duration := time.Duration(0)
-	if start, ok := c.Get("request_start"); ok {
-		duration = time.Since(start.(time.Time))
+	status := 0
+	if c.Response != nil {
+		status = c.Response.StatusCode
 	}
 
-	log.Printf("[RES] %d %s %s %dms", c.Response.StatusCode, c.Request.Host, c.Request.URL.Path, duration.Milliseconds())
+	log.Printf("[RES] %d %s %s %dms", status, c.Request.Host, c.Request.URL.Path, time.Since(c.Start).Milliseconds())
+	next(c)
 }
 
 func init() {
-	Register("logging", func(cfg map[string]any) (any, error) {
+	Register("logging", PhaseLog, func(cfg map[string]any) (any, error) {
 		return &LoggingFilter{}, nil
 	})
 }

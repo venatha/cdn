@@ -1,6 +1,20 @@
 package filters
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
+
+type Phase int
+
+const (
+	PhaseAccess Phase = iota
+	PhaseWaf
+	PhaseTransform
+	PhaseResponse
+	PhaseLog
+	PhaseCount
+)
 
 type Context struct {
 	Writer       http.ResponseWriter
@@ -9,6 +23,7 @@ type Context struct {
 	Vars         map[string]any
 	Response     *Response
 	CaptureLimit int
+	Start        time.Time
 }
 
 type Response struct {

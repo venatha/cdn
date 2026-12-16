@@ -12,13 +12,22 @@ type Site struct {
 	Proxy       *httputil.ReverseProxy
 	ReqFilters  []filters.RequestFilter
 	RespFilters []filters.ResponseFilter
+	LogFilters  []filters.ResponseFilter
 }
 
 type DomainConfig struct {
 	Domain           string         `json:"domain"`
 	Origin           string         `json:"origin"`
 	OriginSkipVerify bool           `json:"origin_skip_verify"`
+	Cache            CacheConfig    `json:"cache"`
 	Filters          []FilterConfig `json:"filters"`
+}
+
+type CacheConfig struct {
+	Enabled    bool     `json:"enabled"`
+	Extensions []string `json:"extensions"`
+	DefaultTTL int      `json:"default_ttl"`
+	Generation int      `json:"generation"`
 }
 
 type FilterConfig struct {

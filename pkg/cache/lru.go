@@ -2,10 +2,11 @@ package cache
 
 import (
 	"container/list"
-	"log"
 	"net/http"
 	"sync"
 	"time"
+
+	log "github.com/sirupsen/logrus"
 )
 
 type CacheEntry struct {

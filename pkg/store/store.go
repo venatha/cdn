@@ -148,24 +148,36 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 		return nil, err
 	}
 
-	var reqFilters []filters.RequestFilter
-	var respFilters []filters.ResponseFilter
-
+	phased := make([][]any, filters.PhaseCount)
 	for _, fc := range cfg.Filters {
 		if !fc.Enabled {
 			continue
 		}
 
-		raw, ok := filters.Create(fc.Name, fc.Config)
-		if !ok {
+		raw, phase, err := filters.Create(fc.Name, fc.Config)
+		if err != nil {
+			log.WithError(err).Error("Failed to create filter: ", fc.Name)
 			continue
 		}
+		phased[phase] = append(phased[phase], raw)
+	}
 
-		if f, ok := raw.(filters.RequestFilter); ok {
-			reqFilters = append(reqFilters, f)
-		}
-		if f, ok := raw.(filters.ResponseFilter); ok {
-			respFilters = append(respFilters, f)
+	var reqFilters []filters.RequestFilter
+	var respFilters []filters.ResponseFilter
+	var logFilters []filters.ResponseFilter
+
+	for phase, list := range phased {
+		for _, raw := range list {
+			if f, ok := raw.(filters.RequestFilter); ok {
+				reqFilters = append(reqFilters, f)
+			}
+			if f, ok := raw.(filters.ResponseFilter); ok {
+				if filters.Phase(phase) == filters.PhaseLog {
+					logFilters = append(logFilters, f)
+				} else {
+					respFilters = append(respFilters, f)
+				}
+			}
 		}
 	}
 
@@ -181,5 +193,6 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 		Proxy:       proxy,
 		ReqFilters:  reqFilters,
 		RespFilters: respFilters,
+		LogFilters:  logFilters,
 	}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"cdn/pkg/recorder"
 	"cdn/pkg/store"
 	"net/http"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 )
@@ -24,29 +25,44 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		Request: r,
 		Site:    site,
 		Vars:    map[string]any{},
+		Start:   time.Now(),
 	}
 
 	respChain := buildResponse(site.RespFilters, func(c *filters.Context) {})
+	rec := recorder.NewRecorder(w, c, respChain)
 
-	final := func(c *filters.Context) {
-		rec := recorder.NewRecorder(w, c, respChain)
-
+	upstream := func(c *filters.Context) {
 		// If response already set (e.g., cache hit), skip origin call
 		if c.Response != nil {
-			body := c.Response.Body
-			for k, v := range c.Response.Header {
-				w.Header()[k] = v
-			}
-			rec.WriteHeader(c.Response.StatusCode)
-			if _, err := rec.Write(body); err != nil {
-				log.WithError(err).Error("Failed to write response")
-			}
+			writeResponse(rec, c.Response)
 			return
 		}
-
 		site.Proxy.ServeHTTP(rec, c.Request)
 	}
 
-	reqChain := buildRequest(site.ReqFilters, final)
+	cacheStage := func(c *filters.Context) {
+		edgeCache.Handle(c, site.Config.Cache, upstream)
+	}
+
+	reqChain := buildRequest(site.ReqFilters, cacheStage)
 	reqChain(c)
+
+	// A request filter answered without calling next (e.g., access denied)
+	if c.Response != nil && !rec.WroteHeader() {
+		writeResponse(rec, c.Response)
+	}
+
+	logChain := buildResponse(site.LogFilters, func(c *filters.Context) {})
+	logChain(c)
+}
+
+func writeResponse(rec *recorder.ResponseRecorder, resp *filters.Response) {
+	body := resp.Body
+	for k, v := range resp.Header {
+		rec.Header()[k] = v
+	}
+	rec.WriteHeader(resp.StatusCode)
+	if _, err := rec.Write(body); err != nil {
+		log.WithError(err).Error("Failed to write response")
+	}
 }

@@ -61,6 +61,10 @@ func (r *ResponseRecorder) Write(b []byte) (int, error) {
 	return n, err
 }
 
+func (r *ResponseRecorder) WroteHeader() bool {
+	return r.wroteHeader
+}
+
 func (r *ResponseRecorder) Unwrap() http.ResponseWriter {
 	return r.ResponseWriter
 }
