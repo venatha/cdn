@@ -48,6 +48,7 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		respChain(c)
 	}
 	rec := recorder.NewRecorder(w, c, onHeader)
+	c.Writer = rec
 
 	logChain := buildResponse(site.LogFilters, func(c *filters.Context) {})
 	defer func() {
@@ -56,16 +57,11 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	upstream := func(c *filters.Context) {
-		// If response already set (e.g., cache hit), skip origin call
-		if c.Response != nil {
-			writeResponse(rec, c.Response)
-			return
-		}
 		site.Proxy.ServeHTTP(rec, c.Request)
 	}
 
 	cacheStage := func(c *filters.Context) {
-		edgeCache.Handle(c, site.Config.Cache, upstream)
+		edgeCache.Handle(c, site, upstream)
 	}
 
 	reqChain := buildRequest(site.ReqFilters, cacheStage)

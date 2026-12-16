@@ -28,6 +28,7 @@ type CacheConfig struct {
 	Extensions []string `json:"extensions"`
 	DefaultTTL int      `json:"default_ttl"`
 	Generation int      `json:"generation"`
+	MaxBytes   int64    `json:"max_bytes"`
 }
 
 type FilterConfig struct {

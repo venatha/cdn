@@ -17,22 +17,20 @@ const (
 )
 
 type Context struct {
-	Writer       http.ResponseWriter
-	Request      *http.Request
-	Site         interface{} // Will be *config.Site at runtime
-	Vars         map[string]any
-	Response     *Response
-	CaptureLimit int
-	Start        time.Time
-	RequestId    string
-	CacheStatus  string
+	Writer      http.ResponseWriter
+	Request     *http.Request
+	Site        interface{} // Will be *config.Site at runtime
+	Vars        map[string]any
+	Response    *Response
+	Start       time.Time
+	RequestId   string
+	CacheStatus string
 }
 
 type Response struct {
 	StatusCode int
 	Header     http.Header
 	Body       []byte
-	Captured   bool
 	Bytes      int64
 }
 

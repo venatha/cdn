@@ -33,7 +33,6 @@ func (r *ResponseRecorder) WriteHeader(statusCode int) {
 	r.c.Response = &filters.Response{
 		StatusCode: statusCode,
 		Header:     r.ResponseWriter.Header(),
-		Captured:   r.c.CaptureLimit > 0,
 	}
 	r.onHeader(r.c)
 	r.ResponseWriter.WriteHeader(statusCode)
@@ -44,21 +43,8 @@ func (r *ResponseRecorder) Write(b []byte) (int, error) {
 		r.WriteHeader(http.StatusOK)
 	}
 
-	resp := r.c.Response
-	if resp.Captured {
-		if len(resp.Body)+len(b) > r.c.CaptureLimit {
-			resp.Captured = false
-			resp.Body = nil
-		} else {
-			resp.Body = append(resp.Body, b...)
-		}
-	}
-
 	n, err := r.ResponseWriter.Write(b)
-	resp.Bytes += int64(n)
-	if err != nil {
-		resp.Captured = false
-	}
+	r.c.Response.Bytes += int64(n)
 	return n, err
 }
 

@@ -7,11 +7,3 @@ services:
       - ./tmp/default.etcd:/default.etcd
     command: etcd --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://0.0.0.0:2379
     restart: always
-  redis:
-    image: redis:7.2-alpine
-    container_name: redis
-    ports:
-      - "6379:6379"
-    volumes:
-      - ./tmp/redis:/data
-    restart: unless-stopped

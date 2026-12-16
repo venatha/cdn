@@ -3,7 +3,6 @@ module cdn
 go 1.26.0
 
 require (
-	github.com/redis/go-redis/v9 v9.20.0
 	github.com/sirupsen/logrus v1.10.2
 	go.etcd.io/etcd/client/v3 v3.6.12
 )
@@ -27,7 +26,6 @@ require (
 	github.com/m247europe/go-core-libs v0.0.0-00010101000000-000000000000
 	go.etcd.io/etcd/api/v3 v3.6.12 // indirect
 	go.etcd.io/etcd/client/pkg/v3 v3.6.12 // indirect
-	go.uber.org/atomic v1.11.0 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.27.0 // indirect
 	golang.org/x/net v0.60.0 // indirect

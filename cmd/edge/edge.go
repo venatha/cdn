@@ -37,7 +37,11 @@ func main() {
 	}
 
 	edgePop = cfg.Pop
-	edgeCache = cache.NewStage(cache.NewHybridCache(1000, "localhost:6379"))
+	cacheStore, err := cache.New(cfg.Cache)
+	if err != nil {
+		log.WithError(err).Fatal("Failed to open cache")
+	}
+	edgeCache = cache.NewStage(cacheStore)
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
