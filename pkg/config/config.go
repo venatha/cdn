@@ -7,12 +7,24 @@ import (
 type Config struct {
 	libconfig.Base `json:",inline"`
 
-	HttpAddr      string   `json:"http_addr"`
-	HttpsAddr     string   `json:"https_addr"`
-	AdminAddr     string   `json:"admin_addr"`
-	Pop           string   `json:"pop"`
+	Edge  Edge  `json:"edge"`
+	Agent Agent `json:"agent"`
+}
+
+type Edge struct {
+	HttpAddr      string `json:"http_addr"`
+	HttpsAddr     string `json:"https_addr"`
+	AdminAddr     string `json:"admin_addr"`
+	Pop           string `json:"pop"`
+	SocketPath    string `json:"socket_path"`
+	StateDir      string `json:"state_dir"`
+	EncryptionKey string `json:"encryption_key"`
+	Cache         Cache  `json:"cache"`
+}
+
+type Agent struct {
+	SocketPath    string   `json:"socket_path"`
 	EtcdEndpoints []string `json:"etcd_endpoints"`
-	Cache         Cache    `json:"cache"`
 }
 
 type Cache struct {
@@ -25,29 +37,39 @@ type Cache struct {
 }
 
 func (c *Config) ApplyDefaults() {
-	if c.HttpAddr == "" {
-		c.HttpAddr = ":80"
+	if c.Edge.HttpAddr == "" {
+		c.Edge.HttpAddr = ":80"
 	}
-	if c.HttpsAddr == "" {
-		c.HttpsAddr = ":443"
+	if c.Edge.HttpsAddr == "" {
+		c.Edge.HttpsAddr = ":443"
 	}
-	if c.AdminAddr == "" {
-		c.AdminAddr = ":8081"
+	if c.Edge.AdminAddr == "" {
+		c.Edge.AdminAddr = ":8081"
 	}
-	if len(c.EtcdEndpoints) == 0 {
-		c.EtcdEndpoints = []string{"localhost:2379"}
+	if c.Edge.SocketPath == "" {
+		c.Edge.SocketPath = "/run/cdn/agent.sock"
 	}
-	if c.Cache.MemoryBytes == 0 {
-		c.Cache.MemoryBytes = 512 << 20
+	if c.Edge.StateDir == "" {
+		c.Edge.StateDir = "tmp/state"
 	}
-	if c.Cache.MaxObjectBytes == 0 {
-		c.Cache.MaxObjectBytes = 1 << 30
+	if c.Edge.Cache.MemoryBytes == 0 {
+		c.Edge.Cache.MemoryBytes = 512 << 20
 	}
-	if c.Cache.DiskMinUses == 0 {
-		c.Cache.DiskMinUses = 2
+	if c.Edge.Cache.MaxObjectBytes == 0 {
+		c.Edge.Cache.MaxObjectBytes = 1 << 30
 	}
-	if c.Cache.AdmissionWindow == 0 {
-		c.Cache.AdmissionWindow = 3600
+	if c.Edge.Cache.DiskMinUses == 0 {
+		c.Edge.Cache.DiskMinUses = 2
+	}
+	if c.Edge.Cache.AdmissionWindow == 0 {
+		c.Edge.Cache.AdmissionWindow = 3600
+	}
+
+	if c.Agent.SocketPath == "" {
+		c.Agent.SocketPath = "/run/cdn/agent.sock"
+	}
+	if len(c.Agent.EtcdEndpoints) == 0 {
+		c.Agent.EtcdEndpoints = []string{"localhost:2379"}
 	}
 }
 

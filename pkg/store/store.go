@@ -1,28 +1,20 @@
 package store
 
 import (
+	"cdn/pkg/config"
 	"cdn/pkg/filters"
+	"cdn/pkg/snapshot/snapshotv1"
 	"context"
-	"crypto/tls"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"path"
-	"strings"
-	"time"
+	"path/filepath"
+	"sync"
 
+	"github.com/fernet/fernet-go"
 	log "github.com/sirupsen/logrus"
-
-	clientv3 "go.etcd.io/etcd/client/v3"
-)
-
-const (
-	rootPrefix   = "/cdn/"
-	domainPrefix = "/cdn/domains/"
-	certPrefix   = "/cdn/certs/"
-	purgePrefix  = "/cdn/purge/"
 )
 
 var (
@@ -31,192 +23,54 @@ var (
 )
 
 type Store struct {
-	cli     *clientv3.Client
-	applied map[string]bool
+	socketPath string
+	statePath  string
+	keys       []*fernet.Key
+
+	mu      sync.Mutex
+	version uint64
+	domains map[string]*snapshotv1.Domain
+	certs   map[string]*snapshotv1.Certificate
+	dirty   bool
 
 	OnPurge func(site *Site, p Purge)
+
+	snapshotv1.UnimplementedEdgeServer
 }
 
-func NewStore(etcdHosts []string) *Store {
-	cli, err := clientv3.New(clientv3.Config{
-		Endpoints: etcdHosts,
-	})
+func NewStore(cfg config.Edge) *Store {
+	s := &Store{
+		socketPath: cfg.SocketPath,
+		domains:    map[string]*snapshotv1.Domain{},
+		certs:      map[string]*snapshotv1.Certificate{},
+	}
+
+	if cfg.EncryptionKey == "" {
+		log.Warn("No encryption_key set, last-known-good snapshot disabled")
+		return s
+	}
+	keys, err := fernet.DecodeKeys(cfg.EncryptionKey)
 	if err != nil {
-		log.WithError(err).Fatal("Failed to create etcd client")
+		log.WithError(err).Fatal("Invalid encryption_key")
 	}
-	return &Store{cli: cli, applied: map[string]bool{}}
+	s.keys = keys
+	s.statePath = filepath.Join(cfg.StateDir, "snapshot.pb")
+	return s
 }
 
-func (s *Store) LoadAll() (int64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	resp, err := s.cli.Get(ctx, rootPrefix, clientv3.WithPrefix())
-	if err != nil {
-		metricConfigReloads.WithLabelValues("error").Inc()
-		return 0, err
-	}
-
-	rt := &Runtime{
-		Domains: map[string]*Site{},
-		Certs:   map[string]*tls.Certificate{},
-	}
-	pems := map[string]map[string][]byte{}
-	purges := map[string][]byte{}
-
-	for _, kv := range resp.Kvs {
-		key := string(kv.Key)
-
-		switch {
-		case strings.HasPrefix(key, domainPrefix):
-			log.WithFields(log.Fields{"domain": strings.TrimPrefix(key, domainPrefix)}).Info("Loading domain")
-			var d DomainConfig
-			if err := json.Unmarshal(kv.Value, &d); err != nil {
-				log.WithFields(log.Fields{"key": key}).WithError(err).Error("Failed to unmarshal domain config")
-				continue
-			}
-
-			site, err := s.buildSite(d)
-			if err != nil {
-				log.WithFields(log.Fields{"domain": d.Domain}).WithError(err).Error("Cannot build site")
-				continue
-			}
-			rt.Domains[d.Domain] = site
-
-		case strings.HasPrefix(key, certPrefix):
-			domain, part := path.Split(strings.TrimPrefix(key, certPrefix))
-			domain = strings.TrimSuffix(domain, "/")
-			if pems[domain] == nil {
-				pems[domain] = map[string][]byte{}
-			}
-			pems[domain][part] = kv.Value
-
-		case strings.HasPrefix(key, purgePrefix):
-			purges[key] = kv.Value
-		}
-	}
-
-	for domain, p := range pems {
-		cert, err := tls.X509KeyPair(p["cert"], p["key"])
-		if err != nil {
-			log.WithFields(log.Fields{"domain": domain}).WithError(err).Error("Failed to load certificate")
-			continue
-		}
-		rt.Certs[domain] = &cert
-	}
-
-	SetRuntime(rt)
-	ready.Store(true)
-
-	metricConfigReloads.WithLabelValues("applied").Inc()
-	metricConfigDomains.Set(float64(len(rt.Domains)))
-	metricConfigLastReload.SetToCurrentTime()
-
-	for key := range s.applied {
-		if _, ok := purges[key]; !ok {
-			delete(s.applied, key)
-		}
-	}
-	for key, value := range purges {
-		s.applyPurge(key, value, rt)
-	}
-
-	return resp.Header.Revision, nil
+func (s *Store) Start() {
+	s.loadState()
+	go s.saveLoop()
+	go s.serve()
 }
 
-func (s *Store) Watch() {
-	rev, err := s.LoadAll()
-	go func() {
-		for {
-			if err != nil {
-				log.WithError(err).Error("Failed to load config, retrying")
-				time.Sleep(5 * time.Second)
-				rev, err = s.LoadAll()
-				continue
-			}
-
-			s.watch(rev)
-			log.Warn("Config watch closed, reloading")
-			time.Sleep(time.Second)
-			rev, err = s.LoadAll()
-		}
-	}()
-}
-
-func (s *Store) watch(rev int64) {
-	ctx, cancel := context.WithCancel(clientv3.WithRequireLeader(context.Background()))
-	defer cancel()
-
-	ch := s.cli.Watch(ctx, rootPrefix, clientv3.WithPrefix(), clientv3.WithRev(rev+1))
-	for resp := range ch {
-		if err := resp.Err(); err != nil {
-			log.WithError(err).Error("Config watch failed")
-			return
-		}
-
-		reload := false
-		for _, ev := range resp.Events {
-			key := string(ev.Kv.Key)
-			switch {
-			case !strings.HasPrefix(key, purgePrefix):
-				reload = true
-			case ev.Type == clientv3.EventTypeDelete:
-				delete(s.applied, key)
-			}
-		}
-
-		if reload {
-			if _, err := s.LoadAll(); err != nil {
-				log.WithError(err).Error("Failed to reload config")
-				return
-			}
-			continue
-		}
-
-		for _, ev := range resp.Events {
-			if ev.Type == clientv3.EventTypePut {
-				s.applyPurge(string(ev.Kv.Key), ev.Kv.Value, GetRuntime())
-			}
-		}
-	}
-}
-
-func (s *Store) applyPurge(key string, value []byte, rt *Runtime) {
-	if s.applied[key] {
-		return
-	}
-	s.applied[key] = true
-
-	domain, _, _ := strings.Cut(strings.TrimPrefix(key, purgePrefix), "/")
-
-	var p Purge
-	if err := json.Unmarshal(value, &p); err != nil {
-		log.WithFields(log.Fields{"key": key}).WithError(err).Error("Failed to unmarshal purge")
-		metricPurges.WithLabelValues("invalid").Inc()
-		return
-	}
-
-	site, ok := rt.Domains[domain]
-	if !ok {
-		log.WithFields(log.Fields{"key": key, "domain": domain}).Error("Purge for unknown domain")
-		metricPurges.WithLabelValues("unknown_domain").Inc()
-		return
-	}
-
-	p.Domain = domain
-	if p.At.IsZero() {
-		p.At = time.Now()
-	}
-	if s.OnPurge != nil {
-		s.OnPurge(site, p)
-	}
-	metricPurges.WithLabelValues("applied").Inc()
-}
-
-func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
+func buildSite(cfg DomainConfig) (*Site, error) {
 	target, err := url.Parse(cfg.Origin)
 	if err != nil {
 		return nil, err
+	}
+	if target.Scheme != "http" && target.Scheme != "https" {
+		return nil, fmt.Errorf("origin %q must be http or https", cfg.Origin)
 	}
 
 	phased := make([][]any, filters.PhaseCount)
@@ -227,11 +81,7 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 
 		raw, phase, err := filters.Create(fc.Name, fc.Config)
 		if err != nil {
-			log.WithFields(log.Fields{
-				"domain": cfg.Domain,
-				"filter": fc.Name,
-			}).WithError(err).Error("Failed to create filter")
-			continue
+			return nil, fmt.Errorf("filter %s: %w", fc.Name, err)
 		}
 		phased[phase] = append(phased[phase], raw)
 	}
@@ -259,6 +109,13 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 	proxy.Transport = transport
 	if cfg.OriginSkipVerify {
 		proxy.Transport = insecureTransport
+	}
+	if cfg.OriginHostHeader != "" {
+		director := proxy.Director
+		proxy.Director = func(r *http.Request) {
+			director(r)
+			r.Host = cfg.OriginHostHeader
+		}
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		resp.Body = &countingBody{ReadCloser: resp.Body, domain: cfg.Domain}

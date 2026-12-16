@@ -7,6 +7,9 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -36,8 +39,8 @@ func main() {
 		log.WithError(err).Fatal("Failed to load config")
 	}
 
-	edgePop = cfg.Pop
-	cacheStore := cache.New(cfg.Cache)
+	edgePop = cfg.Edge.Pop
+	cacheStore := cache.New(cfg.Edge.Cache)
 	edgeCache = cache.NewStage(cacheStore)
 
 	mux := http.NewServeMux()
@@ -51,39 +54,39 @@ func main() {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	admin := &http.Server{
-		Addr:              cfg.AdminAddr,
+		Addr:              cfg.Edge.AdminAddr,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	go func() {
-		log.WithFields(log.Fields{"addr": cfg.AdminAddr}).Info("Admin listening")
+		log.WithFields(log.Fields{"addr": cfg.Edge.AdminAddr}).Info("Admin listening")
 		if err := admin.ListenAndServe(); err != nil {
 			log.WithError(err).Fatal("Admin server failed")
 		}
 	}()
 
-	etcdStore := store.NewStore(cfg.EtcdEndpoints)
-	etcdStore.OnPurge = cacheStore.Purge
-	etcdStore.Watch()
+	edgeStore := store.NewStore(cfg.Edge)
+	edgeStore.OnPurge = cacheStore.Purge
+	edgeStore.Start()
 
 	http.HandleFunc("/", handler)
 
 	httpServer := &http.Server{
-		Addr:              cfg.HttpAddr,
+		Addr:              cfg.Edge.HttpAddr,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
 	go func() {
-		log.WithFields(log.Fields{"addr": cfg.HttpAddr}).Info("HTTP listening")
+		log.WithFields(log.Fields{"addr": cfg.Edge.HttpAddr}).Info("HTTP listening")
 		if err := httpServer.ListenAndServe(); err != nil {
 			log.WithError(err).Fatal("HTTP server failed")
 		}
 	}()
 
 	httpsServer := &http.Server{
-		Addr: cfg.HttpsAddr,
+		Addr: cfg.Edge.HttpsAddr,
 		TLSConfig: &tls.Config{
 			GetCertificate: getCertificate,
 			MinVersion:     tls.VersionTLS12,
@@ -92,8 +95,17 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	log.WithFields(log.Fields{"addr": cfg.HttpsAddr}).Info("HTTPS listening")
-	if err := httpsServer.ListenAndServeTLS("", ""); err != nil {
-		log.WithError(err).Fatal("HTTPS server failed")
-	}
+	go func() {
+		log.WithFields(log.Fields{"addr": cfg.Edge.HttpsAddr}).Info("HTTPS listening")
+		if err := httpsServer.ListenAndServeTLS("", ""); err != nil {
+			log.WithError(err).Fatal("HTTPS server failed")
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+
+	log.Info("Shutting down")
+	edgeStore.SaveState()
 }

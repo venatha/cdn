@@ -8,8 +8,13 @@ import (
 var (
 	metricConfigReloads = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_config_reloads_total",
-		Help: "Config loads from etcd. result is applied or error.",
+		Help: "Config versions received from the agent. result is applied or error (rejected, previous version kept).",
 	}, []string{"result"})
+
+	metricConfigVersion = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "edge_config_version",
+		Help: "Currently applied config version.",
+	})
 
 	metricConfigDomains = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "edge_config_domains",
@@ -23,7 +28,7 @@ var (
 
 	metricPurges = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_purges_total",
-		Help: "Purge requests received from etcd. result is applied, invalid or unknown_domain.",
+		Help: "Purges received from the agent. result is applied or unknown_domain.",
 	}, []string{"result"})
 
 	metricOriginDuration = promauto.NewHistogram(prometheus.HistogramOpts{

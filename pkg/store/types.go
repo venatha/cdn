@@ -17,33 +17,34 @@ type Site struct {
 }
 
 type DomainConfig struct {
-	Domain           string         `json:"domain"`
-	Origin           string         `json:"origin"`
-	OriginSkipVerify bool           `json:"origin_skip_verify"`
-	Cache            CacheConfig    `json:"cache"`
-	Filters          []FilterConfig `json:"filters"`
+	Domain           string
+	Origin           string
+	OriginHostHeader string
+	OriginSkipVerify bool
+	Cache            CacheConfig
+	Filters          []FilterConfig
 }
 
 type CacheConfig struct {
-	Enabled    bool     `json:"enabled"`
-	Extensions []string `json:"extensions"`
-	DefaultTTL int      `json:"default_ttl"`
-	Generation int      `json:"generation"`
-	MaxBytes   int64    `json:"max_bytes"`
+	Enabled    bool
+	Extensions []string
+	DefaultTTL int
+	Generation int
+	MaxBytes   int64
 
-	StaleIfError         *int `json:"stale_if_error"`
-	StaleWhileRevalidate *int `json:"stale_while_revalidate"`
+	StaleIfError         *int
+	StaleWhileRevalidate *int
 }
 
 type FilterConfig struct {
-	Name    string         `json:"name"`
-	Enabled bool           `json:"enabled"`
-	Config  map[string]any `json:"config"`
+	Name    string
+	Enabled bool
+	Config  map[string]any
 }
 
 type Purge struct {
-	Domain string    `json:"-"`
-	Paths  []string  `json:"paths"`
-	At     time.Time `json:"at"`
-	Soft   bool      `json:"soft"`
+	Domain string
+	Paths  []string
+	At     time.Time
+	Soft   bool
 }
