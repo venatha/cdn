@@ -67,6 +67,7 @@ func main() {
 	}()
 
 	etcdStore := store.NewStore(cfg.EtcdEndpoints)
+	etcdStore.OnPurge = cacheStore.Purge
 	etcdStore.Watch()
 
 	http.HandleFunc("/", handler)

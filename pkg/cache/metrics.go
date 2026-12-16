@@ -41,6 +41,11 @@ var (
 		Help: "Requests that joined a fill already in progress instead of going to the origin.",
 	})
 
+	metricCachePurged = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "edge_cache_purged_objects_total",
+		Help: "Objects removed (hard) or marked expired (soft) by purges.",
+	})
+
 	metricCacheDiskErrors = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "edge_cache_disk_errors_total",
 		Help: "Failed cache disk reads or writes. The request is still served.",

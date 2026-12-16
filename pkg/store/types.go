@@ -4,6 +4,7 @@ import (
 	"cdn/pkg/filters"
 	"net/http/httputil"
 	"net/url"
+	"time"
 )
 
 type Site struct {
@@ -38,4 +39,11 @@ type FilterConfig struct {
 	Name    string         `json:"name"`
 	Enabled bool           `json:"enabled"`
 	Config  map[string]any `json:"config"`
+}
+
+type Purge struct {
+	Domain string    `json:"-"`
+	Paths  []string  `json:"paths"`
+	At     time.Time `json:"at"`
+	Soft   bool      `json:"soft"`
 }

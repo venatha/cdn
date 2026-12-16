@@ -4,13 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-func buildKey(r *http.Request, generation int) string {
-	key := strconv.Itoa(generation) + ":" + r.Host + r.URL.Path + "?" + r.URL.Query().Encode()
+func buildKey(generation int, host string, u *url.URL) string {
+	key := strconv.Itoa(generation) + ":" + host + u.Path + "?" + u.Query().Encode()
 	return hash(key)
 }
 

@@ -208,21 +208,21 @@ func (c *Cache) promote(e *entry, meta fileMeta, body []byte) {
 	removeFiles(files...)
 }
 
-func (c *Cache) refresh(key string, header http.Header, p policy, now time.Time) {
+func (c *Cache) refresh(f *fill, header http.Header, p policy) {
 	if !p.cacheable {
-		c.removeKey(key)
+		c.removeKey(f.key)
 		return
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	e, ok := c.entries[key]
-	if !ok || e.variants != nil {
+	e, ok := c.entries[f.key]
+	if !ok || e.variants != nil || f.purged.Load() {
 		return
 	}
-	e.storedAt = now
-	e.expires = now.Add(p.ttl)
+	e.storedAt = f.started
+	e.expires = f.started.Add(p.ttl)
 	e.etag, e.lastModified = header.Get("ETag"), header.Get("Last-Modified")
 	e.swr, e.sie, e.mustRevalidate = p.swr, p.sie, p.mustRevalidate
 	if e.inMemory() {
@@ -241,15 +241,6 @@ func (c *Cache) removeKey(key string) {
 	c.updateGaugesLocked()
 	c.mu.Unlock()
 	removeFiles(files...)
-}
-
-func (c *Cache) insert(e *entry) []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	files := c.insertLocked(e)
-	c.updateGaugesLocked()
-	return files
 }
 
 func (c *Cache) insertLocked(e *entry) []string {

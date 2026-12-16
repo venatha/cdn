@@ -29,7 +29,7 @@ func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.Handle
 		return
 	}
 
-	base := buildKey(r, cfg.Generation)
+	base := buildKey(cfg.Generation, r.Host, r.URL)
 	c.Set("cache_key", base)
 
 	obj, key := s.cache.Lookup(base, r)

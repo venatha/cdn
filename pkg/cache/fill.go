@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -45,6 +46,7 @@ type fill struct {
 	cancel      context.CancelFunc
 	timer       *time.Timer
 	proxyHeader http.Header
+	purged      atomic.Bool
 
 	mu     sync.Mutex
 	cond   *sync.Cond
@@ -166,7 +168,7 @@ func (f *fill) WriteHeader(status int) {
 		f.cond.Broadcast()
 		f.mu.Unlock()
 
-		f.c.refresh(f.key, header, evaluate(f.req, f.stale.Status, header, f.cfg), f.started)
+		f.c.refresh(f, header, evaluate(f.req, f.stale.Status, header, f.cfg))
 		return
 	}
 
@@ -394,6 +396,13 @@ func (f *fill) totalSize() (int64, error) {
 }
 
 func (c *Cache) storeFill(f *fill) bool {
+	if f.purged.Load() {
+		if f.file != nil {
+			removeFiles(f.file.Name())
+		}
+		return false
+	}
+
 	e := f.entry
 	e.size = f.size
 
@@ -426,7 +435,19 @@ func (c *Cache) storeFill(f *fill) bool {
 	}
 
 	inMemory, onDisk := e.body != nil, e.file != ""
-	files := c.insert(e)
+
+	c.mu.Lock()
+	if f.purged.Load() {
+		c.mu.Unlock()
+		if onDisk {
+			removeFiles(c.objectPath(e.file))
+		}
+		return false
+	}
+	files := c.insertLocked(e)
+	c.updateGaugesLocked()
+	c.mu.Unlock()
+
 	if inMemory {
 		metricCacheAdmissions.WithLabelValues("memory").Inc()
 	}

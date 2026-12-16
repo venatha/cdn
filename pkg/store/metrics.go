@@ -21,6 +21,11 @@ var (
 		Help: "Unix time of the last successfully applied config.",
 	})
 
+	metricPurges = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "edge_purges_total",
+		Help: "Purge requests received from etcd. result is applied, invalid or unknown_domain.",
+	}, []string{"result"})
+
 	metricOriginDuration = promauto.NewHistogram(prometheus.HistogramOpts{
 		Name:    "edge_origin_duration_seconds",
 		Help:    "Time from sending a request to the origin until its response headers arrive.",

@@ -22,6 +22,7 @@ const (
 	rootPrefix   = "/cdn/"
 	domainPrefix = "/cdn/domains/"
 	certPrefix   = "/cdn/certs/"
+	purgePrefix  = "/cdn/purge/"
 )
 
 var (
@@ -30,7 +31,10 @@ var (
 )
 
 type Store struct {
-	cli *clientv3.Client
+	cli     *clientv3.Client
+	applied map[string]bool
+
+	OnPurge func(site *Site, p Purge)
 }
 
 func NewStore(etcdHosts []string) *Store {
@@ -40,7 +44,7 @@ func NewStore(etcdHosts []string) *Store {
 	if err != nil {
 		log.WithError(err).Fatal("Failed to create etcd client")
 	}
-	return &Store{cli: cli}
+	return &Store{cli: cli, applied: map[string]bool{}}
 }
 
 func (s *Store) LoadAll() (int64, error) {
@@ -58,6 +62,7 @@ func (s *Store) LoadAll() (int64, error) {
 		Certs:   map[string]*tls.Certificate{},
 	}
 	pems := map[string]map[string][]byte{}
+	purges := map[string][]byte{}
 
 	for _, kv := range resp.Kvs {
 		key := string(kv.Key)
@@ -85,6 +90,9 @@ func (s *Store) LoadAll() (int64, error) {
 				pems[domain] = map[string][]byte{}
 			}
 			pems[domain][part] = kv.Value
+
+		case strings.HasPrefix(key, purgePrefix):
+			purges[key] = kv.Value
 		}
 	}
 
@@ -103,6 +111,15 @@ func (s *Store) LoadAll() (int64, error) {
 	metricConfigReloads.WithLabelValues("applied").Inc()
 	metricConfigDomains.Set(float64(len(rt.Domains)))
 	metricConfigLastReload.SetToCurrentTime()
+
+	for key := range s.applied {
+		if _, ok := purges[key]; !ok {
+			delete(s.applied, key)
+		}
+	}
+	for key, value := range purges {
+		s.applyPurge(key, value, rt)
+	}
 
 	return resp.Header.Revision, nil
 }
@@ -136,11 +153,64 @@ func (s *Store) watch(rev int64) {
 			log.WithError(err).Error("Config watch failed")
 			return
 		}
-		if _, err := s.LoadAll(); err != nil {
-			log.WithError(err).Error("Failed to reload config")
-			return
+
+		reload := false
+		for _, ev := range resp.Events {
+			key := string(ev.Kv.Key)
+			switch {
+			case !strings.HasPrefix(key, purgePrefix):
+				reload = true
+			case ev.Type == clientv3.EventTypeDelete:
+				delete(s.applied, key)
+			}
+		}
+
+		if reload {
+			if _, err := s.LoadAll(); err != nil {
+				log.WithError(err).Error("Failed to reload config")
+				return
+			}
+			continue
+		}
+
+		for _, ev := range resp.Events {
+			if ev.Type == clientv3.EventTypePut {
+				s.applyPurge(string(ev.Kv.Key), ev.Kv.Value, GetRuntime())
+			}
 		}
 	}
+}
+
+func (s *Store) applyPurge(key string, value []byte, rt *Runtime) {
+	if s.applied[key] {
+		return
+	}
+	s.applied[key] = true
+
+	domain, _, _ := strings.Cut(strings.TrimPrefix(key, purgePrefix), "/")
+
+	var p Purge
+	if err := json.Unmarshal(value, &p); err != nil {
+		log.WithFields(log.Fields{"key": key}).WithError(err).Error("Failed to unmarshal purge")
+		metricPurges.WithLabelValues("invalid").Inc()
+		return
+	}
+
+	site, ok := rt.Domains[domain]
+	if !ok {
+		log.WithFields(log.Fields{"key": key, "domain": domain}).Error("Purge for unknown domain")
+		metricPurges.WithLabelValues("unknown_domain").Inc()
+		return
+	}
+
+	p.Domain = domain
+	if p.At.IsZero() {
+		p.At = time.Now()
+	}
+	if s.OnPurge != nil {
+		s.OnPurge(site, p)
+	}
+	metricPurges.WithLabelValues("applied").Inc()
 }
 
 func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
