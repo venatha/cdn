@@ -16,12 +16,12 @@ type Config struct {
 }
 
 type Cache struct {
-	Dir             string `json:"dir"`
-	MemoryBytes     int64  `json:"memory_bytes"`
-	DiskBytes       int64  `json:"disk_bytes"`
-	MaxObjectBytes  int64  `json:"max_object_bytes"`
-	DiskMinUses     int    `json:"disk_min_uses"`
-	AdmissionWindow int    `json:"admission_window"`
+	Disks           []string `json:"disks"`
+	AllowUnmounted  bool     `json:"allow_unmounted"`
+	MemoryBytes     int64    `json:"memory_bytes"`
+	MaxObjectBytes  int64    `json:"max_object_bytes"`
+	DiskMinUses     int      `json:"disk_min_uses"`
+	AdmissionWindow int      `json:"admission_window"`
 }
 
 func (c *Config) ApplyDefaults() {
@@ -37,14 +37,8 @@ func (c *Config) ApplyDefaults() {
 	if len(c.EtcdEndpoints) == 0 {
 		c.EtcdEndpoints = []string{"localhost:2379"}
 	}
-	if c.Cache.Dir == "" {
-		c.Cache.Dir = "tmp/cache"
-	}
 	if c.Cache.MemoryBytes == 0 {
 		c.Cache.MemoryBytes = 512 << 20
-	}
-	if c.Cache.DiskBytes == 0 {
-		c.Cache.DiskBytes = 10 << 30
 	}
 	if c.Cache.MaxObjectBytes == 0 {
 		c.Cache.MaxObjectBytes = 1 << 30

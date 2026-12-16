@@ -46,8 +46,23 @@ var (
 		Help: "Objects removed (hard) or marked expired (soft) by purges.",
 	})
 
-	metricCacheDiskErrors = promauto.NewCounter(prometheus.CounterOpts{
+	metricCacheDiskErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_cache_disk_errors_total",
-		Help: "Failed cache disk reads or writes. The request is still served.",
-	})
+		Help: "Failed cache disk reads or writes. 3 within 60s fails the disk.",
+	}, []string{"disk"})
+
+	metricCacheDiskUp = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "edge_cache_disk_up",
+		Help: "1 if the cache disk is in use, 0 if it has failed.",
+	}, []string{"disk"})
+
+	metricCacheDiskBytes = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "edge_cache_disk_bytes",
+		Help: "Object bytes stored on the cache disk.",
+	}, []string{"disk"})
+
+	metricCacheDiskCapacity = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "edge_cache_disk_capacity_bytes",
+		Help: "Byte limit of the cache disk (85% of its filesystem size).",
+	}, []string{"disk"})
 )

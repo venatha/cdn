@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	log "github.com/sirupsen/logrus"
@@ -34,14 +35,6 @@ type fileMeta struct {
 	Vary           []string      `json:"vary"`
 }
 
-func (c *Cache) objectPath(name string) string {
-	return filepath.Join(c.cfg.Dir, name[0:2], name[2:4], name)
-}
-
-func (c *Cache) tmpDir() string {
-	return filepath.Join(c.cfg.Dir, "tmp")
-}
-
 func metaFor(e *entry, header http.Header) fileMeta {
 	return fileMeta{
 		Key:            e.key,
@@ -58,8 +51,8 @@ func metaFor(e *entry, header http.Header) fileMeta {
 	}
 }
 
-func (c *Cache) createFile(meta fileMeta) (*os.File, int64, error) {
-	f, err := os.CreateTemp(c.tmpDir(), "fill-*")
+func createFile(d *disk, meta fileMeta) (*os.File, int64, error) {
+	f, err := os.CreateTemp(d.tmpDir(), "fill-*")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -73,16 +66,16 @@ func (c *Cache) createFile(meta fileMeta) (*os.File, int64, error) {
 	return f, offset, nil
 }
 
-func (c *Cache) moveFile(tmpPath, name string) error {
-	path := c.objectPath(name)
+func moveFile(d *disk, tmpPath, name string) error {
+	path := d.objectPath(name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
 	return os.Rename(tmpPath, path)
 }
 
-func (c *Cache) writeFile(name string, meta fileMeta, body []byte) error {
-	f, _, err := c.createFile(meta)
+func writeFile(d *disk, name string, meta fileMeta, body []byte) error {
+	f, _, err := createFile(d, meta)
 	if err != nil {
 		return err
 	}
@@ -92,7 +85,7 @@ func (c *Cache) writeFile(name string, meta fileMeta, body []byte) error {
 		err = closeErr
 	}
 	if err == nil {
-		err = c.moveFile(f.Name(), name)
+		err = moveFile(d, f.Name(), name)
 	}
 	if err != nil {
 		os.Remove(f.Name())
@@ -207,25 +200,84 @@ func loadEntry(path string) (*entry, error) {
 	}, nil
 }
 
-func (c *Cache) scan() error {
+func (c *Cache) scan() {
 	start := time.Now()
+	found := make([][]*entry, len(c.disks))
 
-	if err := os.RemoveAll(c.tmpDir()); err != nil {
-		return err
+	var wg sync.WaitGroup
+	for i, d := range c.disks {
+		wg.Go(func() {
+			capacity, err := c.checkDisk(d.path)
+			if err == nil {
+				found[i], err = scanDisk(d)
+			}
+			if err != nil {
+				d.failed = true
+				log.WithFields(log.Fields{"disk": d.path}).WithError(err).Error("Cache disk unavailable")
+				return
+			}
+			d.capacity = capacity
+		})
 	}
-	if err := os.MkdirAll(c.tmpDir(), 0o755); err != nil {
-		return err
+	wg.Wait()
+
+	var all []*entry
+	for _, entries := range found {
+		all = append(all, entries...)
+	}
+	sort.Slice(all, func(i, j int) bool {
+		return all[i].storedAt.Before(all[j].storedAt)
+	})
+
+	c.mu.Lock()
+	var files []string
+	for _, e := range all {
+		files = append(files, c.insertLocked(e)...)
+	}
+	c.updateGaugesLocked()
+	for _, d := range c.disks {
+		if !d.failed {
+			log.WithFields(log.Fields{
+				"disk":     d.path,
+				"capacity": d.capacity,
+				"objects":  d.lru.Len(),
+				"bytes":    d.bytes,
+			}).Info("Cache disk ready")
+		}
+	}
+	c.mu.Unlock()
+
+	removeFiles(files...)
+
+	log.WithFields(log.Fields{
+		"disks":       len(c.disks),
+		"duration_ms": time.Since(start).Milliseconds(),
+	}).Info("Cache scan complete")
+}
+
+func scanDisk(d *disk) ([]*entry, error) {
+	if err := os.RemoveAll(d.tmpDir()); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(d.tmpDir(), 0o755); err != nil {
+		return nil, err
 	}
 
 	var found []*entry
-	err := filepath.WalkDir(c.cfg.Dir, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(d.path, func(path string, de fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			if path == c.tmpDir() {
+		if path == d.path {
+			return nil
+		}
+		if filepath.Dir(path) == d.path && !isShardDir(de) {
+			if de.IsDir() {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		if de.IsDir() {
 			return nil
 		}
 
@@ -234,33 +286,9 @@ func (c *Cache) scan() error {
 			removeFiles(path)
 			return nil
 		}
+		e.disk = d
 		found = append(found, e)
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	sort.Slice(found, func(i, j int) bool {
-		return found[i].storedAt.Before(found[j].storedAt)
-	})
-
-	c.mu.Lock()
-	var files []string
-	for _, e := range found {
-		files = append(files, c.insertLocked(e)...)
-	}
-	c.updateGaugesLocked()
-	objects, bytes := c.diskLRU.Len(), c.diskBytes
-	c.mu.Unlock()
-
-	removeFiles(files...)
-
-	log.WithFields(log.Fields{
-		"dir":         c.cfg.Dir,
-		"objects":     objects,
-		"bytes":       bytes,
-		"duration_ms": time.Since(start).Milliseconds(),
-	}).Info("Cache scan complete")
-	return nil
+	return found, err
 }

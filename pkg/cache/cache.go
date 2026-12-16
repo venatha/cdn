@@ -5,6 +5,7 @@ import (
 	"container/list"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
@@ -35,6 +36,7 @@ type entry struct {
 
 	header http.Header
 	body   []byte
+	disk   *disk
 	file   string
 
 	promoting  bool
@@ -83,35 +85,40 @@ func (o *Object) Close() {
 type Cache struct {
 	cfg config.Cache
 
-	mu        sync.Mutex
-	entries   map[string]*entry
-	memLRU    *list.List
-	diskLRU   *list.List
-	domains   map[string]*domainUsage
-	memBytes  int64
-	diskBytes int64
-	seen      map[string]*use
+	mu       sync.Mutex
+	entries  map[string]*entry
+	memLRU   *list.List
+	disks    []*disk
+	domains  map[string]*domainUsage
+	memBytes int64
+	seen     map[string]*use
 
 	fillMu sync.Mutex
 	fills  map[string]*fill
 	pass   map[string]time.Time
 }
 
-func New(cfg config.Cache) (*Cache, error) {
+func New(cfg config.Cache) *Cache {
 	c := &Cache{
 		cfg:     cfg,
 		entries: map[string]*entry{},
 		memLRU:  list.New(),
-		diskLRU: list.New(),
 		domains: map[string]*domainUsage{},
 		seen:    map[string]*use{},
 		fills:   map[string]*fill{},
 		pass:    map[string]time.Time{},
 	}
-	if err := c.scan(); err != nil {
-		return nil, err
+	for _, path := range cfg.Disks {
+		c.disks = append(c.disks, &disk{path: filepath.Clean(path), lru: list.New()})
 	}
-	return c, nil
+	if len(c.disks) == 0 {
+		log.Warn("No cache disks configured, caching in memory only")
+		return c
+	}
+
+	c.scan()
+	go c.watchDisks()
+	return c
 }
 
 func (c *Cache) Lookup(base string, r *http.Request) (*Object, string) {
@@ -130,7 +137,7 @@ func (c *Cache) Lookup(base string, r *http.Request) (*Object, string) {
 	}
 
 	if e.onDisk() {
-		c.diskLRU.MoveToFront(e.diskElem)
+		e.disk.lru.MoveToFront(e.diskElem)
 		c.domains[e.domain].lru.MoveToFront(e.domainElem)
 	}
 	obj := objectFor(e)
@@ -139,27 +146,29 @@ func (c *Cache) Lookup(base string, r *http.Request) (*Object, string) {
 		c.memLRU.MoveToFront(e.memElem)
 		obj.Header, obj.Body = e.header, e.body
 
-		promote := !e.onDisk() && !e.promoting && c.trackUseLocked(base) >= c.cfg.DiskMinUses
+		var d *disk
+		if !e.onDisk() && !e.promoting && c.trackUseLocked(base) >= c.cfg.DiskMinUses {
+			d = c.pickDiskLocked(e.baseKey)
+		}
 		var meta fileMeta
-		if promote {
+		if d != nil {
 			e.promoting = true
 			meta = metaFor(e, e.header)
 		}
 		c.mu.Unlock()
 
-		if promote {
-			go c.promote(e, meta, obj.Body)
+		if d != nil {
+			go c.promote(e, d, meta, obj.Body)
 		}
 		return obj, key
 	}
 
-	path := c.objectPath(e.file)
+	d, path := e.disk, e.disk.objectPath(e.file)
 	c.mu.Unlock()
 
 	file, err := openObject(path)
 	if err != nil {
-		log.WithFields(log.Fields{"key": key, "path": path}).WithError(err).Error("Failed to read cached object")
-		metricCacheDiskErrors.Inc()
+		c.diskError(d, key, err)
 		c.remove(e)
 		return nil, key
 	}
@@ -181,26 +190,26 @@ func objectFor(e *entry) *Object {
 	}
 }
 
-func (c *Cache) promote(e *entry, meta fileMeta, body []byte) {
+func (c *Cache) promote(e *entry, d *disk, meta fileMeta, body []byte) {
 	name := fileName(e.key, meta.StoredAt)
-	err := c.writeFile(name, meta, body)
+	err := writeFile(d, name, meta, body)
 
 	c.mu.Lock()
 	e.promoting = false
 	if err != nil {
 		c.mu.Unlock()
-		logDiskError(e.key, err)
+		c.diskError(d, e.key, err)
 		return
 	}
-	if c.entries[e.key] != e || e.onDisk() {
+	if c.entries[e.key] != e || e.onDisk() || d.failed {
 		c.mu.Unlock()
-		removeFiles(c.objectPath(name))
+		removeFiles(d.objectPath(name))
 		return
 	}
 
-	e.file = name
+	e.disk, e.file = d, name
 	c.addDiskLocked(e)
-	files := c.enforceDiskLocked(e.domain, e.maxBytes)
+	files := c.enforceDiskLocked(e)
 	c.updateGaugesLocked()
 	c.mu.Unlock()
 
@@ -244,6 +253,13 @@ func (c *Cache) removeKey(key string) {
 }
 
 func (c *Cache) insertLocked(e *entry) []string {
+	if e.file != "" && e.disk.failed {
+		e.disk, e.file = nil, ""
+		if e.body == nil {
+			return nil
+		}
+	}
+
 	var files []string
 	if old, ok := c.entries[e.key]; ok {
 		files = append(files, c.removeLocked(old)...)
@@ -269,7 +285,7 @@ func (c *Cache) insertLocked(e *entry) []string {
 	}
 	if e.file != "" {
 		c.addDiskLocked(e)
-		files = append(files, c.enforceDiskLocked(e.domain, e.maxBytes)...)
+		files = append(files, c.enforceDiskLocked(e)...)
 	}
 	c.enforceMemoryLocked()
 	return files
@@ -324,10 +340,10 @@ func (c *Cache) addDiskLocked(e *entry) {
 		c.domains[e.domain] = du
 	}
 
-	e.diskElem = c.diskLRU.PushFront(e)
+	e.diskElem = e.disk.lru.PushFront(e)
 	e.domainElem = du.lru.PushFront(e)
 	du.bytes += e.size
-	c.diskBytes += e.size
+	e.disk.bytes += e.size
 	delete(c.seen, e.baseKey)
 
 	metricCacheDomainBytes.WithLabelValues(e.domain).Set(float64(du.bytes))
@@ -348,14 +364,14 @@ func (c *Cache) dropDiskLocked(e *entry) string {
 		return ""
 	}
 	du := c.domains[e.domain]
-	c.diskLRU.Remove(e.diskElem)
+	e.disk.lru.Remove(e.diskElem)
 	du.lru.Remove(e.domainElem)
 	e.diskElem, e.domainElem = nil, nil
 	du.bytes -= e.size
-	c.diskBytes -= e.size
+	e.disk.bytes -= e.size
 
 	metricCacheDomainBytes.WithLabelValues(e.domain).Set(float64(du.bytes))
-	return c.objectPath(e.file)
+	return e.disk.objectPath(e.file)
 }
 
 func (c *Cache) enforceMemoryLocked() {
@@ -373,11 +389,11 @@ func (c *Cache) enforceMemoryLocked() {
 	}
 }
 
-func (c *Cache) enforceDiskLocked(domain string, maxBytes int64) []string {
+func (c *Cache) enforceDiskLocked(e *entry) []string {
 	var files []string
 
-	if du, ok := c.domains[domain]; ok && maxBytes > 0 {
-		for du.bytes > maxBytes {
+	if du, ok := c.domains[e.domain]; ok && e.maxBytes > 0 {
+		for du.bytes > e.maxBytes {
 			back := du.lru.Back()
 			if back == nil {
 				break
@@ -386,12 +402,17 @@ func (c *Cache) enforceDiskLocked(domain string, maxBytes int64) []string {
 		}
 	}
 
-	for c.diskBytes > c.cfg.DiskBytes {
-		back := c.diskLRU.Back()
+	return append(files, c.shrinkDiskLocked(e.disk, e.disk.capacity, "capacity")...)
+}
+
+func (c *Cache) shrinkDiskLocked(d *disk, limit int64, reason string) []string {
+	var files []string
+	for d.bytes > limit {
+		back := d.lru.Back()
 		if back == nil {
 			break
 		}
-		files = append(files, c.evictDiskLocked(back.Value.(*entry), "capacity"))
+		files = append(files, c.evictDiskLocked(back.Value.(*entry), reason))
 	}
 	return files
 }
@@ -406,10 +427,25 @@ func (c *Cache) evictDiskLocked(e *entry, reason string) string {
 }
 
 func (c *Cache) updateGaugesLocked() {
+	var bytes int64
+	objects := 0
+	for _, d := range c.disks {
+		bytes += d.bytes
+		objects += d.lru.Len()
+
+		up := 1.0
+		if d.failed {
+			up = 0
+		}
+		metricCacheDiskUp.WithLabelValues(d.path).Set(up)
+		metricCacheDiskBytes.WithLabelValues(d.path).Set(float64(d.bytes))
+		metricCacheDiskCapacity.WithLabelValues(d.path).Set(float64(d.capacity))
+	}
+
 	metricCacheBytes.WithLabelValues("memory").Set(float64(c.memBytes))
-	metricCacheBytes.WithLabelValues("disk").Set(float64(c.diskBytes))
+	metricCacheBytes.WithLabelValues("disk").Set(float64(bytes))
 	metricCacheObjects.WithLabelValues("memory").Set(float64(c.memLRU.Len()))
-	metricCacheObjects.WithLabelValues("disk").Set(float64(c.diskLRU.Len()))
+	metricCacheObjects.WithLabelValues("disk").Set(float64(objects))
 }
 
 func fileName(key string, storedAt time.Time) string {

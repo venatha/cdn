@@ -42,6 +42,7 @@ type fill struct {
 	req         *http.Request
 	stale       *Object
 	background  bool
+	disk        *disk
 	started     time.Time
 	cancel      context.CancelFunc
 	timer       *time.Timer
@@ -78,6 +79,7 @@ func (c *Cache) newFill(fillKey, base, key string, site *store.Site, req *http.R
 		req:         req,
 		stale:       stale,
 		background:  background,
+		disk:        c.diskFor(base),
 		started:     time.Now(),
 		proxyHeader: http.Header{},
 		length:      -1,
@@ -173,8 +175,9 @@ func (f *fill) WriteHeader(status int) {
 	}
 
 	p := evaluate(f.req, status, f.header, f.cfg)
+	inMemory := f.length >= 0 && f.length <= memoryObjectMax
 	switch {
-	case p.cacheable && f.length <= f.c.cfg.MaxObjectBytes:
+	case p.cacheable && f.length <= f.c.cfg.MaxObjectBytes && (f.disk != nil || inMemory):
 		f.state = fillStreaming
 		f.entry = f.newEntry(p)
 	case status >= 500:
@@ -257,7 +260,7 @@ func (f *fill) Write(b []byte) (int, error) {
 			f.failed = true
 			f.cond.Broadcast()
 			f.mu.Unlock()
-			logDiskError(f.key, err)
+			f.diskError(err)
 			return 0, errFillFailed
 		}
 	}
@@ -267,19 +270,30 @@ func (f *fill) Write(b []byte) (int, error) {
 	_, err := file.Write(b)
 
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	defer f.cond.Broadcast()
-
 	if err != nil {
 		f.failed = true
-		logDiskError(f.key, err)
+	} else {
+		f.size += int64(len(b))
+		if f.size > f.c.cfg.MaxObjectBytes {
+			f.entry = nil
+		}
+	}
+	f.cond.Broadcast()
+	f.mu.Unlock()
+
+	if err != nil {
+		f.diskError(err)
 		return 0, errFillFailed
 	}
-	f.size += int64(len(b))
-	if f.size > f.c.cfg.MaxObjectBytes {
-		f.entry = nil
-	}
 	return len(b), nil
+}
+
+func (f *fill) diskError(err error) {
+	if f.disk == nil {
+		log.WithFields(log.Fields{"key": f.key}).WithError(err).Error("Fill needs a cache disk")
+		return
+	}
+	f.c.diskError(f.disk, f.key, err)
 }
 
 func (f *fill) spillLocked() error {
@@ -288,7 +302,10 @@ func (f *fill) spillLocked() error {
 		meta = metaFor(f.entry, f.header)
 	}
 
-	file, offset, err := f.c.createFile(meta)
+	if f.disk == nil {
+		return errNoDisk
+	}
+	file, offset, err := createFile(f.disk, meta)
 	if err != nil {
 		return err
 	}
@@ -409,16 +426,20 @@ func (c *Cache) storeFill(f *fill) bool {
 	c.mu.Lock()
 	old, ok := c.entries[e.key]
 	toDisk := c.usesLocked(f.base) >= c.cfg.DiskMinUses || (ok && old.onDisk())
+	d := f.disk
+	if f.file == nil {
+		d = c.pickDiskLocked(f.base)
+	}
 	c.mu.Unlock()
 
 	name := fileName(e.key, e.storedAt)
 	if f.file == nil {
 		e.header, e.body = f.header, f.buf
-		if toDisk {
-			if err := c.writeFile(name, metaFor(e, f.header), f.buf); err != nil {
-				logDiskError(e.key, err)
+		if toDisk && d != nil {
+			if err := writeFile(d, name, metaFor(e, f.header), f.buf); err != nil {
+				c.diskError(d, e.key, err)
 			} else {
-				e.file = name
+				e.disk, e.file = d, name
 			}
 		}
 	} else {
@@ -426,25 +447,24 @@ func (c *Cache) storeFill(f *fill) bool {
 			removeFiles(f.file.Name())
 			return false
 		}
-		if err := c.moveFile(f.file.Name(), name); err != nil {
-			logDiskError(e.key, err)
+		if err := moveFile(d, f.file.Name(), name); err != nil {
+			c.diskError(d, e.key, err)
 			removeFiles(f.file.Name())
 			return false
 		}
-		e.file = name
+		e.disk, e.file = d, name
 	}
-
-	inMemory, onDisk := e.body != nil, e.file != ""
 
 	c.mu.Lock()
 	if f.purged.Load() {
 		c.mu.Unlock()
-		if onDisk {
-			removeFiles(c.objectPath(e.file))
+		if e.file != "" {
+			removeFiles(d.objectPath(e.file))
 		}
 		return false
 	}
 	files := c.insertLocked(e)
+	inMemory, onDisk := e.body != nil, e.file != ""
 	c.updateGaugesLocked()
 	c.mu.Unlock()
 
@@ -517,9 +537,4 @@ func contentLength(h http.Header) int64 {
 		return -1
 	}
 	return n
-}
-
-func logDiskError(key string, err error) {
-	log.WithFields(log.Fields{"key": key}).WithError(err).Error("Failed to write cached object to disk")
-	metricCacheDiskErrors.Inc()
 }

@@ -37,10 +37,7 @@ func main() {
 	}
 
 	edgePop = cfg.Pop
-	cacheStore, err := cache.New(cfg.Cache)
-	if err != nil {
-		log.WithError(err).Fatal("Failed to open cache")
-	}
+	cacheStore := cache.New(cfg.Cache)
 	edgeCache = cache.NewStage(cacheStore)
 
 	mux := http.NewServeMux()
