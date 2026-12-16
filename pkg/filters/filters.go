@@ -24,6 +24,8 @@ type Context struct {
 	Response     *Response
 	CaptureLimit int
 	Start        time.Time
+	RequestId    string
+	CacheStatus  string
 }
 
 type Response struct {
@@ -31,6 +33,7 @@ type Response struct {
 	Header     http.Header
 	Body       []byte
 	Captured   bool
+	Bytes      int64
 }
 
 func (c *Context) Set(k string, v any) {

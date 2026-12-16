@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -42,19 +43,13 @@ func NewStore(etcdHosts []string) *Store {
 	return &Store{cli: cli}
 }
 
-func newTransport(skipVerify bool) *http.Transport {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConnsPerHost = 64
-	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: skipVerify}
-	return t
-}
-
 func (s *Store) LoadAll() (int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	resp, err := s.cli.Get(ctx, rootPrefix, clientv3.WithPrefix())
 	if err != nil {
+		metricConfigReloads.WithLabelValues("error").Inc()
 		return 0, err
 	}
 
@@ -103,6 +98,12 @@ func (s *Store) LoadAll() (int64, error) {
 	}
 
 	SetRuntime(rt)
+	ready.Store(true)
+
+	metricConfigReloads.WithLabelValues("applied").Inc()
+	metricConfigDomains.Set(float64(len(rt.Domains)))
+	metricConfigLastReload.SetToCurrentTime()
+
 	return resp.Header.Revision, nil
 }
 
@@ -185,6 +186,13 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 	proxy.Transport = transport
 	if cfg.OriginSkipVerify {
 		proxy.Transport = insecureTransport
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		if !errors.Is(err, context.Canceled) {
+			log.WithError(err).Error("Origin request failed for domain: ", cfg.Domain)
+			metricOriginErrors.WithLabelValues(cfg.Domain).Inc()
+		}
+		w.WriteHeader(http.StatusBadGateway)
 	}
 
 	return &Site{

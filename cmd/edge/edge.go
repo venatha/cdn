@@ -9,10 +9,14 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 	log "github.com/sirupsen/logrus"
 )
 
-var edgeCache *cache.Stage
+var (
+	edgeCache *cache.Stage
+	edgePop   string
+)
 
 func getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	rt := store.GetRuntime()
@@ -32,7 +36,31 @@ func main() {
 		log.WithError(err).Fatal("Failed to load config")
 	}
 
+	edgePop = cfg.Pop
 	edgeCache = cache.NewStage(cache.NewHybridCache(1000, "localhost:6379"))
+
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if store.Ready() {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	admin := &http.Server{
+		Addr:              cfg.AdminAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go func() {
+		log.Info("admin listening on " + cfg.AdminAddr)
+		if err := admin.ListenAndServe(); err != nil {
+			log.Fatal(err)
+		}
+	}()
 
 	etcdStore := store.NewStore(cfg.EtcdEndpoints)
 	etcdStore.Watch()

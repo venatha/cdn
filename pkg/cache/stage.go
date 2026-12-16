@@ -29,7 +29,8 @@ func NewStage(hc *HybridCache) *Stage {
 }
 
 func (s *Stage) Handle(c *filters.Context, cfg store.CacheConfig, next filters.HandlerFunc) {
-	if !cfg.Enabled || c.Request.Method != http.MethodGet {
+	if !cfg.Enabled || c.Request.Method != http.MethodGet || !matchesExtension(c.Request.URL.Path, cfg.Extensions) {
+		c.CacheStatus = "bypass"
 		next(c)
 		return
 	}
@@ -39,7 +40,7 @@ func (s *Stage) Handle(c *filters.Context, cfg store.CacheConfig, next filters.H
 
 	if status, header, body, ok := s.cache.Get(key); ok {
 		log.Println("[HIT] ", key)
-		c.Set("cache_hit", true)
+		c.CacheStatus = "hit"
 
 		c.Response = &filters.Response{
 			StatusCode: status,
@@ -50,11 +51,7 @@ func (s *Stage) Handle(c *filters.Context, cfg store.CacheConfig, next filters.H
 		return
 	}
 	log.Println("[MISS] ", key)
-
-	if !matchesExtension(c.Request.URL.Path, cfg.Extensions) {
-		next(c)
-		return
-	}
+	c.CacheStatus = "miss"
 
 	c.CaptureLimit = maxCacheBodySize
 	next(c)

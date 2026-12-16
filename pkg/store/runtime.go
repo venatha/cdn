@@ -10,7 +10,14 @@ type Runtime struct {
 	Certs   map[string]*tls.Certificate
 }
 
-var runtime atomic.Value
+var (
+	runtime atomic.Value
+	ready   atomic.Bool
+)
+
+func Ready() bool {
+	return ready.Load()
+}
 
 func init() {
 	SetRuntime(&Runtime{

@@ -4,32 +4,53 @@ import (
 	"cdn/pkg/filters"
 	"cdn/pkg/recorder"
 	"cdn/pkg/store"
+	"crypto/rand"
 	"net/http"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 )
 
 func handler(w http.ResponseWriter, r *http.Request) {
+	requestId := rand.Text()
+	r.Header.Set("X-Request-Id", requestId)
+
 	rt := store.GetRuntime()
 
 	site, ok := rt.Domains[r.Host]
 	if !ok {
 		log.Infof("Unknown domain: %s", r.Host)
+		metricUnknownDomain.Inc()
+		setEdgeHeaders(w.Header(), requestId)
 		http.Error(w, "unknown domain", 404)
 		return
 	}
 
 	c := &filters.Context{
-		Writer:  w,
-		Request: r,
-		Site:    site,
-		Vars:    map[string]any{},
-		Start:   time.Now(),
+		Writer:    w,
+		Request:   r,
+		Site:      site,
+		Vars:      map[string]any{},
+		Start:     time.Now(),
+		RequestId: requestId,
 	}
 
 	respChain := buildResponse(site.RespFilters, func(c *filters.Context) {})
-	rec := recorder.NewRecorder(w, c, respChain)
+	onHeader := func(c *filters.Context) {
+		setEdgeHeaders(c.Response.Header, c.RequestId)
+		if c.CacheStatus != "" {
+			c.Response.Header.Set("X-Cache", strings.ToUpper(c.CacheStatus))
+		}
+		respChain(c)
+	}
+	rec := recorder.NewRecorder(w, c, onHeader)
+
+	logChain := buildResponse(site.LogFilters, func(c *filters.Context) {})
+	defer func() {
+		logChain(c)
+		recordRequest(c, site.Config.Domain)
+	}()
 
 	upstream := func(c *filters.Context) {
 		// If response already set (e.g., cache hit), skip origin call
@@ -51,9 +72,13 @@ func handler(w http.ResponseWriter, r *http.Request) {
 	if c.Response != nil && !rec.WroteHeader() {
 		writeResponse(rec, c.Response)
 	}
+}
 
-	logChain := buildResponse(site.LogFilters, func(c *filters.Context) {})
-	logChain(c)
+func setEdgeHeaders(h http.Header, requestId string) {
+	h.Set("X-Request-Id", requestId)
+	if edgePop != "" {
+		h.Set("X-Served-By", edgePop)
+	}
 }
 
 func writeResponse(rec *recorder.ResponseRecorder, resp *filters.Response) {

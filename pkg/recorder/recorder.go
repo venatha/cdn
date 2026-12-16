@@ -55,6 +55,7 @@ func (r *ResponseRecorder) Write(b []byte) (int, error) {
 	}
 
 	n, err := r.ResponseWriter.Write(b)
+	resp.Bytes += int64(n)
 	if err != nil {
 		resp.Captured = false
 	}
