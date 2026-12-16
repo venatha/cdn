@@ -38,7 +38,7 @@ func NewStore(etcdHosts []string) *Store {
 		Endpoints: etcdHosts,
 	})
 	if err != nil {
-		log.Fatal(err)
+		log.WithError(err).Fatal("Failed to create etcd client")
 	}
 	return &Store{cli: cli}
 }
@@ -64,16 +64,16 @@ func (s *Store) LoadAll() (int64, error) {
 
 		switch {
 		case strings.HasPrefix(key, domainPrefix):
-			log.Info("Loading domain: ", strings.TrimPrefix(key, domainPrefix))
+			log.WithFields(log.Fields{"domain": strings.TrimPrefix(key, domainPrefix)}).Info("Loading domain")
 			var d DomainConfig
 			if err := json.Unmarshal(kv.Value, &d); err != nil {
-				log.WithError(err).Error("Failed to unmarshal domain config")
+				log.WithFields(log.Fields{"key": key}).WithError(err).Error("Failed to unmarshal domain config")
 				continue
 			}
 
 			site, err := s.buildSite(d)
 			if err != nil {
-				log.WithError(err).Error("Cannot build site for domain: ", d.Domain)
+				log.WithFields(log.Fields{"domain": d.Domain}).WithError(err).Error("Cannot build site")
 				continue
 			}
 			rt.Domains[d.Domain] = site
@@ -91,7 +91,7 @@ func (s *Store) LoadAll() (int64, error) {
 	for domain, p := range pems {
 		cert, err := tls.X509KeyPair(p["cert"], p["key"])
 		if err != nil {
-			log.WithError(err).Error("Failed to load certificate for domain: ", domain)
+			log.WithFields(log.Fields{"domain": domain}).WithError(err).Error("Failed to load certificate")
 			continue
 		}
 		rt.Certs[domain] = &cert
@@ -157,7 +157,10 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 
 		raw, phase, err := filters.Create(fc.Name, fc.Config)
 		if err != nil {
-			log.WithError(err).Error("Failed to create filter: ", fc.Name)
+			log.WithFields(log.Fields{
+				"domain": cfg.Domain,
+				"filter": fc.Name,
+			}).WithError(err).Error("Failed to create filter")
 			continue
 		}
 		phased[phase] = append(phased[phase], raw)
@@ -189,7 +192,10 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		if !errors.Is(err, context.Canceled) {
-			log.WithError(err).Error("Origin request failed for domain: ", cfg.Domain)
+			log.WithFields(log.Fields{
+				"domain":     cfg.Domain,
+				"request_id": r.Header.Get("X-Request-Id"),
+			}).WithError(err).Error("Origin request failed")
 			metricOriginErrors.WithLabelValues(cfg.Domain).Inc()
 		}
 		w.WriteHeader(http.StatusBadGateway)

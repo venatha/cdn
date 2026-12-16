@@ -20,7 +20,10 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 	site, ok := rt.Domains[r.Host]
 	if !ok {
-		log.Infof("Unknown domain: %s", r.Host)
+		log.WithFields(log.Fields{
+			"host":       r.Host,
+			"request_id": requestId,
+		}).Info("Unknown domain")
 		metricUnknownDomain.Inc()
 		setEdgeHeaders(w.Header(), requestId)
 		http.Error(w, "unknown domain", 404)

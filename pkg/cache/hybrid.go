@@ -31,9 +31,9 @@ func NewHybridCache(l1Size int, redisAddr string) *HybridCache {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := rdb.Ping(ctx).Err(); err != nil {
-		log.Printf("[CACHE] Redis unavailable, using L1 only: %v", err)
+		log.WithError(err).Info("Redis unavailable, using L1 only")
 	} else {
-		log.Println("[CACHE] Connected to Redis")
+		log.Info("Connected to Redis")
 	}
 
 	return &HybridCache{
@@ -55,18 +55,18 @@ func (c *HybridCache) Get(key string) (int, http.Header, []byte, bool) {
 	data, err := c.redis.Get(ctx, "cdn:"+key).Bytes()
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
-			log.Printf("[CACHE] Redis error: %v", err)
+			log.WithFields(log.Fields{"key": key}).WithError(err).Info("Redis get failed")
 		}
 		return 0, nil, nil, false
 	}
 
 	var resp CachedResponse
 	if err := json.Unmarshal(data, &resp); err != nil {
-		log.Printf("[CACHE] Failed to unmarshal: %v", err)
+		log.WithFields(log.Fields{"key": key}).WithError(err).Info("Failed to unmarshal cached response")
 		return 0, nil, nil, false
 	}
 
-	log.Println("[L2-HIT]", key)
+	log.WithFields(log.Fields{"key": key}).Info("Cache L2 hit")
 
 	// Promote to L1
 	ttl, err := c.redis.TTL(ctx, "cdn:"+key).Result()
@@ -94,12 +94,12 @@ func (c *HybridCache) Set(key string, status int, header http.Header, body []byt
 
 		data, err := json.Marshal(resp)
 		if err != nil {
-			log.Printf("[CACHE] Failed to marshal: %v", err)
+			log.WithFields(log.Fields{"key": key}).WithError(err).Info("Failed to marshal cached response")
 			return
 		}
 
 		if err := c.redis.Set(ctx, "cdn:"+key, data, ttl).Err(); err != nil {
-			log.Printf("[CACHE] Redis set error: %v", err)
+			log.WithFields(log.Fields{"key": key}).WithError(err).Info("Redis set failed")
 		}
 	}()
 }

@@ -16,8 +16,15 @@ func (l *LoggingFilter) HandleResponse(c *Context, next HandlerFunc) {
 		bytes = c.Response.Bytes
 	}
 
-	log.Printf("[RES] %d %s %s %dms cache=%s bytes=%d id=%s", status, c.Request.Host, c.Request.URL.Path,
-		time.Since(c.Start).Milliseconds(), c.CacheStatus, bytes, c.RequestId)
+	log.WithFields(log.Fields{
+		"status":      status,
+		"host":        c.Request.Host,
+		"path":        c.Request.URL.Path,
+		"duration_ms": time.Since(c.Start).Milliseconds(),
+		"cache":       c.CacheStatus,
+		"bytes":       bytes,
+		"request_id":  c.RequestId,
+	}).Info("Request")
 	next(c)
 }
 

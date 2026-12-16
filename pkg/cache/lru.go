@@ -5,8 +5,6 @@ import (
 	"net/http"
 	"sync"
 	"time"
-
-	log "github.com/sirupsen/logrus"
 )
 
 type CacheEntry struct {
@@ -74,7 +72,6 @@ func (c *LRUCache) Set(key string, status int, header http.Header, body []byte, 
 	if c.order.Len() > c.capacity {
 		c.evict()
 	}
-	log.Println("[SET]", key)
 }
 
 func (c *LRUCache) evict() {

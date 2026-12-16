@@ -56,9 +56,9 @@ func main() {
 	}
 
 	go func() {
-		log.Info("admin listening on " + cfg.AdminAddr)
+		log.WithFields(log.Fields{"addr": cfg.AdminAddr}).Info("Admin listening")
 		if err := admin.ListenAndServe(); err != nil {
-			log.Fatal(err)
+			log.WithError(err).Fatal("Admin server failed")
 		}
 	}()
 
@@ -74,9 +74,9 @@ func main() {
 	}
 
 	go func() {
-		log.Println("edge listening on " + cfg.HttpAddr)
+		log.WithFields(log.Fields{"addr": cfg.HttpAddr}).Info("HTTP listening")
 		if err := httpServer.ListenAndServe(); err != nil {
-			log.Fatal(err)
+			log.WithError(err).Fatal("HTTP server failed")
 		}
 	}()
 
@@ -90,6 +90,8 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	log.Println("edge listening on " + cfg.HttpsAddr + " (SNI enabled)")
-	log.Fatal(httpsServer.ListenAndServeTLS("", ""))
+	log.WithFields(log.Fields{"addr": cfg.HttpsAddr}).Info("HTTPS listening")
+	if err := httpsServer.ListenAndServeTLS("", ""); err != nil {
+		log.WithError(err).Fatal("HTTPS server failed")
+	}
 }

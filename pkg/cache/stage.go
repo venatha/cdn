@@ -9,8 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	log "github.com/sirupsen/logrus"
 )
 
 const (
@@ -39,7 +37,6 @@ func (s *Stage) Handle(c *filters.Context, cfg store.CacheConfig, next filters.H
 	c.Set("cache_key", key)
 
 	if status, header, body, ok := s.cache.Get(key); ok {
-		log.Println("[HIT] ", key)
 		c.CacheStatus = "hit"
 
 		c.Response = &filters.Response{
@@ -50,7 +47,6 @@ func (s *Stage) Handle(c *filters.Context, cfg store.CacheConfig, next filters.H
 		next(c)
 		return
 	}
-	log.Println("[MISS] ", key)
 	c.CacheStatus = "miss"
 
 	c.CaptureLimit = maxCacheBodySize
