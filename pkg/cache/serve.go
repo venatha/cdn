@@ -9,8 +9,6 @@ import (
 )
 
 func serveObject(w http.ResponseWriter, r *http.Request, obj *Object) error {
-	defer obj.Close()
-
 	var body io.ReadSeeker = bytes.NewReader(obj.Body)
 	if obj.File != nil {
 		body = io.NewSectionReader(obj.File, obj.Offset, obj.Size)
@@ -24,6 +22,22 @@ func serveFill(w http.ResponseWriter, r *http.Request, f *fill) error {
 	f.mu.Unlock()
 
 	return writeCached(w, r, status, header, f.started, &fillReader{f: f}, length)
+}
+
+func servePass(w http.ResponseWriter, f *fill) error {
+	defer f.pr.CloseWithError(errFillFailed)
+
+	f.mu.Lock()
+	status, header := f.status, f.header
+	f.mu.Unlock()
+
+	h := w.Header()
+	for k, v := range header.Clone() {
+		h[k] = v
+	}
+	w.WriteHeader(status)
+	_, err := io.Copy(w, f.pr)
+	return err
 }
 
 func writeCached(w http.ResponseWriter, r *http.Request, status int, header http.Header, storedAt time.Time, body io.ReadSeeker, length int64) error {
@@ -51,6 +65,5 @@ func writeCached(w http.ResponseWriter, r *http.Request, status int, header http
 }
 
 func age(header http.Header, storedAt time.Time) int64 {
-	originAge, _ := strconv.ParseInt(header.Get("Age"), 10, 64)
-	return originAge + int64(time.Since(storedAt).Seconds())
+	return originAge(header) + int64(time.Since(storedAt).Seconds())
 }

@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"cdn/pkg/store"
 	"context"
 	"errors"
 	"io"
@@ -27,40 +28,68 @@ const (
 	fillPending fillState = iota
 	fillStreaming
 	fillPass
+	fillRevalidated
 )
 
 type fill struct {
 	c           *Cache
+	fillKey     string
+	base        string
 	key         string
 	domain      string
-	maxBytes    int64
-	ttl         time.Duration
+	cfg         store.CacheConfig
+	req         *http.Request
+	stale       *Object
+	background  bool
 	started     time.Time
 	cancel      context.CancelFunc
 	timer       *time.Timer
 	proxyHeader http.Header
 
-	mu       sync.Mutex
-	cond     *sync.Cond
-	state    fillState
-	status   int
-	header   http.Header
-	length   int64
-	storable bool
-	buf      []byte
-	file     *os.File
-	offset   int64
-	size     int64
-	done     bool
-	failed   bool
-	refs     int
+	mu     sync.Mutex
+	cond   *sync.Cond
+	state  fillState
+	status int
+	header http.Header
+	length int64
+	vary   []string
+	entry  *entry
+	pr     *io.PipeReader
+	pw     *io.PipeWriter
+	buf    []byte
+	file   *os.File
+	offset int64
+	size   int64
+	done   bool
+	failed bool
+	refs   int
 }
 
-func (c *Cache) joinFill(key, domain string, maxBytes int64, ttl time.Duration) (*fill, bool) {
+func (c *Cache) newFill(fillKey, base, key string, site *store.Site, req *http.Request, stale *Object, background bool) *fill {
+	f := &fill{
+		c:           c,
+		fillKey:     fillKey,
+		base:        base,
+		key:         key,
+		domain:      site.Config.Domain,
+		cfg:         site.Config.Cache,
+		req:         req,
+		stale:       stale,
+		background:  background,
+		started:     time.Now(),
+		proxyHeader: http.Header{},
+		length:      -1,
+		refs:        2,
+	}
+	f.cond = sync.NewCond(&f.mu)
+	return f
+}
+
+func (c *Cache) joinFill(cand *fill) (*fill, bool) {
 	c.fillMu.Lock()
 	defer c.fillMu.Unlock()
 
-	if f, ok := c.fills[key]; ok {
+	if f, ok := c.fills[cand.fillKey]; ok {
 		f.mu.Lock()
 		f.refs++
 		f.mu.Unlock()
@@ -68,26 +97,14 @@ func (c *Cache) joinFill(key, domain string, maxBytes int64, ttl time.Duration) 
 		return f, false
 	}
 
-	f := &fill{
-		c:           c,
-		key:         key,
-		domain:      domain,
-		maxBytes:    maxBytes,
-		ttl:         ttl,
-		started:     time.Now(),
-		proxyHeader: http.Header{},
-		length:      -1,
-		refs:        2,
-	}
-	f.cond = sync.NewCond(&f.mu)
-	c.fills[key] = f
-	return f, true
+	c.fills[cand.fillKey] = cand
+	return cand, true
 }
 
 func (c *Cache) endFill(f *fill) {
 	c.fillMu.Lock()
-	if c.fills[f.key] == f {
-		delete(c.fills, f.key)
+	if c.fills[f.fillKey] == f {
+		delete(c.fills, f.fillKey)
 	}
 	c.fillMu.Unlock()
 }
@@ -140,13 +157,31 @@ func (f *fill) WriteHeader(status int) {
 	f.status = status
 	f.header = f.proxyHeader.Clone()
 	f.length = contentLength(f.header)
+	f.vary, _ = parseVary(f.header)
+
+	if status == http.StatusNotModified && f.stale != nil {
+		f.header = mergeHeader(f.stale.Header, f.header)
+		f.state = fillRevalidated
+		header := f.header
+		f.cond.Broadcast()
+		f.mu.Unlock()
+
+		f.c.refresh(f.key, header, evaluate(f.req, f.stale.Status, header, f.cfg), f.started)
+		return
+	}
+
+	p := evaluate(f.req, status, f.header, f.cfg)
 	switch {
-	case status == http.StatusOK && f.length <= f.c.cfg.MaxObjectBytes:
-		f.state, f.storable = fillStreaming, true
+	case p.cacheable && f.length <= f.c.cfg.MaxObjectBytes:
+		f.state = fillStreaming
+		f.entry = f.newEntry(p)
 	case status >= 500:
 		f.state = fillStreaming
 	default:
 		f.state = fillPass
+		if !f.background {
+			f.pr, f.pw = io.Pipe()
+		}
 	}
 	state := f.state
 	f.cond.Broadcast()
@@ -154,7 +189,35 @@ func (f *fill) WriteHeader(status int) {
 
 	if state == fillPass {
 		f.c.markPass(f.key)
-		f.cancel()
+		if f.stale != nil {
+			f.c.removeKey(f.key)
+		}
+		if f.background {
+			f.cancel()
+		}
+	}
+}
+
+func (f *fill) newEntry(p policy) *entry {
+	key := f.base
+	if len(p.vary) > 0 {
+		key = variantKey(f.base, p.vary, f.req.Header)
+	}
+
+	return &entry{
+		key:            key,
+		baseKey:        f.base,
+		domain:         f.domain,
+		maxBytes:       f.cfg.MaxBytes,
+		status:         f.status,
+		storedAt:       f.started,
+		expires:        f.started.Add(p.ttl),
+		etag:           f.header.Get("ETag"),
+		lastModified:   f.header.Get("Last-Modified"),
+		swr:            p.swr,
+		sie:            p.sie,
+		mustRevalidate: p.mustRevalidate,
+		vary:           p.vary,
 	}
 }
 
@@ -169,6 +232,11 @@ func (f *fill) Write(b []byte) (int, error) {
 	f.timer.Reset(fillIdleTimeout)
 
 	f.mu.Lock()
+	if f.state == fillPass && f.pw != nil {
+		pw := f.pw
+		f.mu.Unlock()
+		return pw.Write(b)
+	}
 	if f.state != fillStreaming || f.failed {
 		f.mu.Unlock()
 		return 0, errFillFailed
@@ -207,19 +275,15 @@ func (f *fill) Write(b []byte) (int, error) {
 	}
 	f.size += int64(len(b))
 	if f.size > f.c.cfg.MaxObjectBytes {
-		f.storable = false
+		f.entry = nil
 	}
 	return len(b), nil
 }
 
 func (f *fill) spillLocked() error {
-	meta := fileMeta{
-		Key:      f.key,
-		Domain:   f.domain,
-		Status:   f.status,
-		Header:   f.header,
-		StoredAt: f.started,
-		Expires:  f.started.Add(f.ttl),
+	meta := fileMeta{Key: f.key, Status: f.status, Header: f.header}
+	if f.entry != nil {
+		meta = metaFor(f.entry, f.header)
 	}
 
 	file, offset, err := f.c.createFile(meta)
@@ -248,14 +312,25 @@ func (f *fill) finish(failed bool) {
 
 	result := "not_stored"
 	switch {
+	case f.state == fillRevalidated:
+		result = "revalidated"
 	case f.state == fillPass:
 		result = "pass"
 	case f.failed:
 		result = "error"
 	}
-	store := f.state == fillStreaming && f.storable && !f.failed
+	store := f.state == fillStreaming && f.entry != nil && !f.failed
+	pw := f.pw
 	f.cond.Broadcast()
 	f.mu.Unlock()
+
+	if pw != nil {
+		if f.failed {
+			pw.CloseWithError(errFillFailed)
+		} else {
+			pw.Close()
+		}
+	}
 
 	if store && f.c.storeFill(f) {
 		result = "stored"
@@ -289,6 +364,20 @@ func (f *fill) waitHeader() fillState {
 	return f.state
 }
 
+func (f *fill) isError() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.status >= 500
+}
+
+func (f *fill) sameVariant(h http.Header) bool {
+	f.mu.Lock()
+	vary := f.vary
+	f.mu.Unlock()
+
+	return len(vary) == 0 || variantKey(f.base, vary, h) == variantKey(f.base, vary, f.req.Header)
+}
+
 func (f *fill) totalSize() (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -305,18 +394,12 @@ func (f *fill) totalSize() (int64, error) {
 }
 
 func (c *Cache) storeFill(f *fill) bool {
-	e := &entry{
-		key:      f.key,
-		domain:   f.domain,
-		maxBytes: f.maxBytes,
-		status:   f.status,
-		size:     f.size,
-		storedAt: f.started,
-		expires:  f.started.Add(f.ttl),
-	}
+	e := f.entry
+	e.size = f.size
 
 	c.mu.Lock()
-	toDisk := c.usesLocked(f.key) >= c.cfg.DiskMinUses
+	old, ok := c.entries[e.key]
+	toDisk := c.usesLocked(f.base) >= c.cfg.DiskMinUses || (ok && old.onDisk())
 	c.mu.Unlock()
 
 	name := fileName(e.key, e.storedAt)
@@ -342,11 +425,12 @@ func (c *Cache) storeFill(f *fill) bool {
 		e.file = name
 	}
 
+	inMemory, onDisk := e.body != nil, e.file != ""
 	files := c.insert(e)
-	if e.body != nil {
+	if inMemory {
 		metricCacheAdmissions.WithLabelValues("memory").Inc()
 	}
-	if e.file != "" {
+	if onDisk {
 		metricCacheAdmissions.WithLabelValues("disk").Inc()
 	}
 	removeFiles(files...)

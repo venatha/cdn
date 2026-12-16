@@ -21,12 +21,17 @@ const (
 )
 
 type fileMeta struct {
-	Key      string      `json:"key"`
-	Domain   string      `json:"domain"`
-	Status   int         `json:"status"`
-	Header   http.Header `json:"header"`
-	StoredAt time.Time   `json:"stored_at"`
-	Expires  time.Time   `json:"expires"`
+	Key            string        `json:"key"`
+	BaseKey        string        `json:"base_key"`
+	Domain         string        `json:"domain"`
+	Status         int           `json:"status"`
+	Header         http.Header   `json:"header"`
+	StoredAt       time.Time     `json:"stored_at"`
+	Expires        time.Time     `json:"expires"`
+	Swr            time.Duration `json:"swr"`
+	Sie            time.Duration `json:"sie"`
+	MustRevalidate bool          `json:"must_revalidate"`
+	Vary           []string      `json:"vary"`
 }
 
 func (c *Cache) objectPath(name string) string {
@@ -39,12 +44,17 @@ func (c *Cache) tmpDir() string {
 
 func metaFor(e *entry, header http.Header) fileMeta {
 	return fileMeta{
-		Key:      e.key,
-		Domain:   e.domain,
-		Status:   e.status,
-		Header:   header,
-		StoredAt: e.storedAt,
-		Expires:  e.expires,
+		Key:            e.key,
+		BaseKey:        e.baseKey,
+		Domain:         e.domain,
+		Status:         e.status,
+		Header:         header,
+		StoredAt:       e.storedAt,
+		Expires:        e.expires,
+		Swr:            e.swr,
+		Sie:            e.sie,
+		MustRevalidate: e.mustRevalidate,
+		Vary:           e.vary,
 	}
 }
 
@@ -175,14 +185,25 @@ func loadEntry(path string) (*entry, error) {
 		return nil, err
 	}
 
+	if meta.BaseKey == "" {
+		meta.BaseKey = meta.Key
+	}
+
 	return &entry{
-		key:      meta.Key,
-		domain:   meta.Domain,
-		status:   meta.Status,
-		size:     info.Size() - offset,
-		storedAt: meta.StoredAt,
-		expires:  meta.Expires,
-		file:     filepath.Base(path),
+		key:            meta.Key,
+		baseKey:        meta.BaseKey,
+		domain:         meta.Domain,
+		status:         meta.Status,
+		size:           info.Size() - offset,
+		storedAt:       meta.StoredAt,
+		expires:        meta.Expires,
+		etag:           meta.Header.Get("ETag"),
+		lastModified:   meta.Header.Get("Last-Modified"),
+		swr:            meta.Swr,
+		sie:            meta.Sie,
+		mustRevalidate: meta.MustRevalidate,
+		vary:           meta.Vary,
+		file:           filepath.Base(path),
 	}, nil
 }
 
@@ -209,7 +230,7 @@ func (c *Cache) scan() error {
 		}
 
 		e, err := loadEntry(path)
-		if err != nil || start.After(e.expires) {
+		if err != nil {
 			removeFiles(path)
 			return nil
 		}
@@ -227,13 +248,8 @@ func (c *Cache) scan() error {
 	c.mu.Lock()
 	var files []string
 	for _, e := range found {
-		if old, ok := c.entries[e.key]; ok {
-			files = append(files, c.removeLocked(old))
-		}
-		c.entries[e.key] = e
-		c.addDiskLocked(e)
+		files = append(files, c.insertLocked(e)...)
 	}
-	files = append(files, c.enforceDiskLocked("", 0)...)
 	c.updateGaugesLocked()
 	objects, bytes := c.diskLRU.Len(), c.diskBytes
 	c.mu.Unlock()

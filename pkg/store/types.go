@@ -29,6 +29,9 @@ type CacheConfig struct {
 	DefaultTTL int      `json:"default_ttl"`
 	Generation int      `json:"generation"`
 	MaxBytes   int64    `json:"max_bytes"`
+
+	StaleIfError         *int `json:"stale_if_error"`
+	StaleWhileRevalidate *int `json:"stale_while_revalidate"`
 }
 
 type FilterConfig struct {

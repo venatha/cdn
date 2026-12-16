@@ -23,7 +23,7 @@ var (
 
 	metricCacheEvictions = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_cache_evictions_total",
-		Help: "Objects removed from a tier. reason is capacity, quota or expired.",
+		Help: "Objects removed from a tier. reason is capacity or quota.",
 	}, []string{"tier", "reason"})
 
 	metricCacheAdmissions = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -33,7 +33,7 @@ var (
 
 	metricCacheFills = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_cache_fills_total",
-		Help: "Origin fills. result is stored, not_stored, pass or error.",
+		Help: "Origin fills. result is stored, revalidated, not_stored, pass or error.",
 	}, []string{"result"})
 
 	metricCacheCollapsed = promauto.NewCounter(prometheus.CounterOpts{

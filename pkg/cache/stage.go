@@ -23,16 +23,22 @@ func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.Handle
 	cfg := site.Config.Cache
 	r := c.Request
 
-	if !cfg.Enabled || (r.Method != http.MethodGet && r.Method != http.MethodHead) || !matchesExtension(r.URL.Path, cfg.Extensions) {
+	if !cfg.Enabled || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 		c.CacheStatus = "bypass"
 		next(c)
 		return
 	}
 
-	key := buildKey(r, cfg.Generation)
-	c.Set("cache_key", key)
+	base := buildKey(r, cfg.Generation)
+	c.Set("cache_key", base)
 
-	if obj, ok := s.cache.Get(key); ok {
+	obj, key := s.cache.Lookup(base, r)
+	if obj != nil {
+		defer obj.Close()
+	}
+
+	now := time.Now()
+	if obj != nil && now.Before(obj.Expires) {
 		c.CacheStatus = "hit"
 		_ = serveObject(c.Writer, r, obj)
 		return
@@ -44,18 +50,48 @@ func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.Handle
 		return
 	}
 
-	f, leader := s.cache.joinFill(key, site.Config.Domain, cfg.MaxBytes, ttlFor(cfg))
-	defer f.release()
-
-	if leader {
-		c.CacheStatus = "miss"
-		req, cancel := fillRequest(r)
-		go s.runFill(f, site, req, cancel)
-	} else {
-		c.CacheStatus = "hit"
+	swr, sie := staleWindows(obj, cfg)
+	if obj != nil && now.Before(obj.Expires.Add(swr)) {
+		c.CacheStatus = "updating"
+		f, _ := s.startFill(site, base, key, r, obj, true)
+		f.release()
+		_ = serveObject(c.Writer, r, obj)
+		return
 	}
 
-	if f.waitHeader() == fillPass {
+	f, leader := s.startFill(site, base, key, r, obj, false)
+	defer f.release()
+
+	switch {
+	case !leader:
+		c.CacheStatus = "hit"
+	case obj != nil:
+		c.CacheStatus = "expired"
+	default:
+		c.CacheStatus = "miss"
+	}
+
+	state := f.waitHeader()
+	switch {
+	case state == fillRevalidated && obj != nil:
+		if leader {
+			c.CacheStatus = "revalidated"
+		}
+		fresh := *obj
+		fresh.Header, fresh.StoredAt = f.header, f.started
+		_ = serveObject(c.Writer, r, &fresh)
+		return
+	case f.isError() && obj != nil && now.Before(obj.Expires.Add(sie)):
+		c.CacheStatus = "stale"
+		_ = serveObject(c.Writer, r, obj)
+		return
+	case state == fillPass && leader:
+		c.CacheStatus = "bypass"
+		if err := servePass(c.Writer, f); errors.Is(err, errFillFailed) {
+			panic(http.ErrAbortHandler)
+		}
+		return
+	case state != fillStreaming || !f.sameVariant(r.Header):
 		c.CacheStatus = "bypass"
 		next(c)
 		return
@@ -66,7 +102,21 @@ func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.Handle
 	}
 }
 
-func (s *Stage) runFill(f *fill, site *store.Site, r *http.Request, cancel context.CancelFunc) {
+func (s *Stage) startFill(site *store.Site, base, key string, r *http.Request, stale *Object, background bool) (*fill, bool) {
+	class := encodingClass(r.Header)
+	req, cancel := fillRequest(r, class, stale)
+
+	f, leader := s.cache.joinFill(s.cache.newFill(key+"|"+class, base, key, site, req, stale, background))
+	if !leader {
+		cancel()
+		return f, false
+	}
+
+	go s.runFill(f, site, cancel)
+	return f, true
+}
+
+func (s *Stage) runFill(f *fill, site *store.Site, cancel context.CancelFunc) {
 	f.cancel = cancel
 	f.timer = time.AfterFunc(fillIdleTimeout, cancel)
 
@@ -82,16 +132,24 @@ func (s *Stage) runFill(f *fill, site *store.Site, r *http.Request, cancel conte
 		f.finish(failed)
 	}()
 
-	site.Proxy.ServeHTTP(f, r)
+	site.Proxy.ServeHTTP(f, f.req)
 }
 
-func fillRequest(r *http.Request) (*http.Request, context.CancelFunc) {
+func fillRequest(r *http.Request, class string, stale *Object) (*http.Request, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 
 	out := r.Clone(ctx)
 	out.Body, out.ContentLength = http.NoBody, 0
 	for _, h := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since"} {
 		out.Header.Del(h)
+	}
+
+	out.Header.Set("Accept-Encoding", originEncoding(class))
+	if stale != nil && stale.ETag != "" {
+		out.Header.Set("If-None-Match", stale.ETag)
+	}
+	if stale != nil && stale.LastModified != "" {
+		out.Header.Set("If-Modified-Since", stale.LastModified)
 	}
 	return out, cancel
 }
