@@ -27,6 +27,11 @@ var (
 		Buckets: []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30},
 	})
 
+	metricOriginBytes = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "edge_origin_bytes_total",
+		Help: "Response body bytes read from origins.",
+	}, []string{"domain"})
+
 	metricOriginErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_origin_errors_total",
 		Help: "Origin requests that failed (connect errors, timeouts, resets) and were answered with 502.",

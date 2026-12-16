@@ -31,6 +31,16 @@ var (
 		Help: "Objects stored into a tier.",
 	}, []string{"tier"})
 
+	metricCacheFills = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "edge_cache_fills_total",
+		Help: "Origin fills. result is stored, not_stored, pass or error.",
+	}, []string{"result"})
+
+	metricCacheCollapsed = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "edge_cache_collapsed_total",
+		Help: "Requests that joined a fill already in progress instead of going to the origin.",
+	})
+
 	metricCacheDiskErrors = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "edge_cache_disk_errors_total",
 		Help: "Failed cache disk reads or writes. The request is still served.",

@@ -2,9 +2,21 @@ package store
 
 import (
 	"crypto/tls"
+	"io"
 	"net/http"
 	"time"
 )
+
+type countingBody struct {
+	io.ReadCloser
+	domain string
+}
+
+func (b *countingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	metricOriginBytes.WithLabelValues(b.domain).Add(float64(n))
+	return n, err
+}
 
 type timedTransport struct {
 	next http.RoundTripper

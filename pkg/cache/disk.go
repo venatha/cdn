@@ -37,13 +37,8 @@ func (c *Cache) tmpDir() string {
 	return filepath.Join(c.cfg.Dir, "tmp")
 }
 
-func (c *Cache) createFile(e *entry, header http.Header) (*os.File, error) {
-	f, err := os.CreateTemp(c.tmpDir(), "fill-*")
-	if err != nil {
-		return nil, err
-	}
-
-	meta := fileMeta{
+func metaFor(e *entry, header http.Header) fileMeta {
+	return fileMeta{
 		Key:      e.key,
 		Domain:   e.domain,
 		Status:   e.status,
@@ -51,23 +46,43 @@ func (c *Cache) createFile(e *entry, header http.Header) (*os.File, error) {
 		StoredAt: e.storedAt,
 		Expires:  e.expires,
 	}
-	if err := writeMeta(f, meta); err != nil {
-		f.Close()
-		os.Remove(f.Name())
-		return nil, err
-	}
-	return f, nil
 }
 
-func (c *Cache) commitFile(f *os.File, name string) error {
-	path := c.objectPath(name)
+func (c *Cache) createFile(meta fileMeta) (*os.File, int64, error) {
+	f, err := os.CreateTemp(c.tmpDir(), "fill-*")
+	if err != nil {
+		return nil, 0, err
+	}
 
-	err := f.Close()
-	if err == nil {
-		err = os.MkdirAll(filepath.Dir(path), 0o755)
+	offset, err := writeMeta(f, meta)
+	if err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return nil, 0, err
+	}
+	return f, offset, nil
+}
+
+func (c *Cache) moveFile(tmpPath, name string) error {
+	path := c.objectPath(name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
+}
+
+func (c *Cache) writeFile(name string, meta fileMeta, body []byte) error {
+	f, _, err := c.createFile(meta)
+	if err != nil {
+		return err
+	}
+
+	_, err = f.Write(body)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
 	}
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		err = c.moveFile(f.Name(), name)
 	}
 	if err != nil {
 		os.Remove(f.Name())
@@ -75,31 +90,18 @@ func (c *Cache) commitFile(f *os.File, name string) error {
 	return err
 }
 
-func (c *Cache) writeFile(name string, e *entry, header http.Header, body []byte) error {
-	f, err := c.createFile(e, header)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(body); err != nil {
-		f.Close()
-		os.Remove(f.Name())
-		return err
-	}
-	return c.commitFile(f, name)
-}
-
-func writeMeta(w io.Writer, meta fileMeta) error {
+func writeMeta(w io.Writer, meta fileMeta) (int64, error) {
 	data, err := json.Marshal(meta)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	prefix := make([]byte, 8)
 	copy(prefix, fileMagic)
 	binary.BigEndian.PutUint32(prefix[4:], uint32(len(data)))
 
-	_, err = w.Write(append(prefix, data...))
-	return err
+	n, err := w.Write(append(prefix, data...))
+	return int64(n), err
 }
 
 func readMeta(r io.Reader) (fileMeta, int64, error) {
@@ -147,11 +149,12 @@ func openObject(path string) (*Object, error) {
 	}
 
 	return &Object{
-		Status: meta.Status,
-		Header: meta.Header,
-		File:   f,
-		Offset: offset,
-		Size:   info.Size() - offset,
+		Status:   meta.Status,
+		Header:   meta.Header,
+		StoredAt: meta.StoredAt,
+		File:     f,
+		Offset:   offset,
+		Size:     info.Size() - offset,
 	}, nil
 }
 

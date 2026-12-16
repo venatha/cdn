@@ -47,12 +47,13 @@ type domainUsage struct {
 }
 
 type Object struct {
-	Status int
-	Header http.Header
-	Body   []byte
-	File   *os.File
-	Offset int64
-	Size   int64
+	Status   int
+	Header   http.Header
+	StoredAt time.Time
+	Body     []byte
+	File     *os.File
+	Offset   int64
+	Size     int64
 }
 
 func (o *Object) Close() {
@@ -72,6 +73,10 @@ type Cache struct {
 	memBytes  int64
 	diskBytes int64
 	seen      map[string]*use
+
+	fillMu sync.Mutex
+	fills  map[string]*fill
+	pass   map[string]time.Time
 }
 
 func New(cfg config.Cache) (*Cache, error) {
@@ -82,6 +87,8 @@ func New(cfg config.Cache) (*Cache, error) {
 		diskLRU: list.New(),
 		domains: map[string]*domainUsage{},
 		seen:    map[string]*use{},
+		fills:   map[string]*fill{},
+		pass:    map[string]time.Time{},
 	}
 	if err := c.scan(); err != nil {
 		return nil, err
@@ -121,7 +128,7 @@ func (c *Cache) Get(key string) (*Object, bool) {
 
 	if e.inMemory() {
 		c.memLRU.MoveToFront(e.memElem)
-		obj := &Object{Status: e.status, Header: e.header, Body: e.body, Size: e.size}
+		obj := &Object{Status: e.status, Header: e.header, StoredAt: e.storedAt, Body: e.body, Size: e.size}
 
 		promote := !e.onDisk() && !e.promoting && c.trackUseLocked(key) >= c.cfg.DiskMinUses
 		if promote {
@@ -151,7 +158,7 @@ func (c *Cache) Get(key string) (*Object, bool) {
 
 func (c *Cache) promote(e *entry, header http.Header, body []byte) {
 	name := fileName(e.key, e.storedAt)
-	err := c.writeFile(name, e, header, body)
+	err := c.writeFile(name, metaFor(e, header), body)
 
 	c.mu.Lock()
 	e.promoting = false

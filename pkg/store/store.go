@@ -190,6 +190,10 @@ func (s *Store) buildSite(cfg DomainConfig) (*Site, error) {
 	if cfg.OriginSkipVerify {
 		proxy.Transport = insecureTransport
 	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		resp.Body = &countingBody{ReadCloser: resp.Body, domain: cfg.Domain}
+		return nil
+	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		if !errors.Is(err, context.Canceled) {
 			log.WithFields(log.Fields{
