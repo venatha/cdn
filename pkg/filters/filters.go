@@ -1,0 +1,36 @@
+package filters
+
+import "net/http"
+
+type Context struct {
+	Writer   http.ResponseWriter
+	Request  *http.Request
+	Site     interface{} // Will be *config.Site at runtime
+	Vars     map[string]any
+	Response *Response
+}
+
+type Response struct {
+	StatusCode int
+	Header     http.Header
+	Body       []byte
+}
+
+func (c *Context) Set(k string, v any) {
+	c.Vars[k] = v
+}
+
+func (c *Context) Get(k string) (any, bool) {
+	v, ok := c.Vars[k]
+	return v, ok
+}
+
+type HandlerFunc func(*Context)
+
+type RequestFilter interface {
+	HandleRequest(*Context, HandlerFunc)
+}
+
+type ResponseFilter interface {
+	HandleResponse(*Context, HandlerFunc)
+}
