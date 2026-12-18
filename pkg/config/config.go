@@ -9,6 +9,19 @@ type Config struct {
 
 	Edge  Edge  `json:"edge"`
 	Agent Agent `json:"agent"`
+	Api   Api   `json:"api"`
+}
+
+type Api struct {
+	EncryptionKey string   `json:"encryption_key"`
+	Database      Database `json:"database"`
+}
+
+type Database struct {
+	Name     string `json:"name"`
+	Host     string `json:"host"`
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 type Edge struct {

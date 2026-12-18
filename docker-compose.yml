@@ -7,3 +7,14 @@ services:
       - ./tmp/default.etcd:/default.etcd
     command: etcd --listen-client-urls http://0.0.0.0:2379 --advertise-client-urls http://0.0.0.0:2379
     restart: always
+  postgres:
+    image: postgres:18
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: cdn
+      POSTGRES_USER: cdn
+      POSTGRES_PASSWORD: password
+    volumes:
+      - ./tmp/postgres:/var/lib/postgresql
+    restart: always
