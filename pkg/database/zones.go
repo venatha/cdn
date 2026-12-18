@@ -45,6 +45,18 @@ func (d *Database) GetZone(accountName string, id string) (*Zone, error) {
 	return &zone, nil
 }
 
+func (d *Database) GetZoneByName(accountName string, name string) (*Zone, error) {
+	var zone Zone
+	err := d.Zones().Find(db.Cond{"account_name": accountName, "name": name}).One(&zone)
+	if errors.Is(err, db.ErrNoMoreRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &zone, nil
+}
+
 func (d *Database) ZoneExists(accountName string, name string) (bool, error) {
 	count, err := d.Zones().Find(db.Cond{"account_name": accountName, "name": name}).Count()
 	return count > 0, err

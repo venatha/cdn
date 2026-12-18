@@ -142,6 +142,6 @@ func sendSnapshot(stream snapshotv1.Edge_SyncClient, snap *snapshotv1.Snapshot) 
 }
 
 func sendPurge(stream snapshotv1.Edge_SyncClient, p *snapshotv1.Purge) error {
-	log.WithFields(log.Fields{"id": p.Id, "domain": p.Hostname, "paths": len(p.Paths)}).Info("Sending purge")
+	log.WithFields(log.Fields{"id": p.Id, "domain": p.Hostname, "urls": len(p.Urls)}).Info("Sending purge")
 	return stream.Send(&snapshotv1.Update{Update: &snapshotv1.Update_Purge{Purge: p}})
 }

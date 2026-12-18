@@ -126,6 +126,9 @@ func domainFor(value []byte) (*snapshotv1.Domain, error) {
 		},
 	}
 	for _, f := range d.Filters {
+		if f.Name == "logging" {
+			continue
+		}
 		cfg, err := structpb.NewStruct(f.Config)
 		if err != nil {
 			return nil, err
@@ -142,7 +145,11 @@ func purgeFor(key string, value []byte) (*snapshotv1.Purge, error) {
 	}
 
 	domain, _, _ := strings.Cut(strings.TrimPrefix(key, purgePrefix), "/")
-	purge := &snapshotv1.Purge{Id: key, Hostname: domain, Paths: p.Paths, Soft: p.Soft}
+	urls := make([]string, len(p.Paths))
+	for i, path := range p.Paths {
+		urls[i] = "http://" + domain + path
+	}
+	purge := &snapshotv1.Purge{Id: key, Hostname: domain, Urls: urls, Soft: p.Soft}
 	if !p.At.IsZero() {
 		purge.At = timestamppb.New(p.At)
 	}

@@ -1,6 +1,10 @@
 package database
 
-import "time"
+import (
+	"time"
+
+	"github.com/upper/db/v4/adapter/postgresql"
+)
 
 type Region struct {
 	Id          string    `db:"id"`
@@ -25,6 +29,57 @@ type Zone struct {
 	FailingSince  *time.Time `db:"failing_since"`
 	LastError     string     `db:"last_error"`
 	CreatedAt     time.Time  `db:"created_at,omitempty"`
+}
+
+type Domain struct {
+	Id                        string                 `db:"id"`
+	AccountName               string                 `db:"account_name"`
+	ZoneId                    string                 `db:"zone_id"`
+	Hostname                  string                 `db:"hostname"`
+	OriginUrl                 string                 `db:"origin_url"`
+	OriginHostHeader          string                 `db:"origin_host_header"`
+	OriginSkipVerify          bool                   `db:"origin_skip_verify"`
+	CacheEnabled              bool                   `db:"cache_enabled"`
+	CacheExtensions           postgresql.StringArray `db:"cache_extensions"`
+	CacheDefaultTtl           int                    `db:"cache_default_ttl"`
+	CacheMaxBytes             int64                  `db:"cache_max_bytes"`
+	CacheStaleIfError         *int                   `db:"cache_stale_if_error"`
+	CacheStaleWhileRevalidate *int                   `db:"cache_stale_while_revalidate"`
+	Generation                int                    `db:"generation"`
+	CreatedAt                 time.Time              `db:"created_at,omitempty"`
+	UpdatedAt                 time.Time              `db:"updated_at,omitempty"`
+}
+
+type DomainWithZone struct {
+	Domain     `db:",inline"`
+	ZoneStatus string `db:"zone_status"`
+}
+
+type DomainRegion struct {
+	DomainId string `db:"domain_id"`
+	Region   `db:",inline"`
+}
+
+type Certificate struct {
+	DomainId     string                 `db:"domain_id"`
+	CertPem      string                 `db:"cert_pem"`
+	KeyEncrypted string                 `db:"key_encrypted"`
+	Issuer       string                 `db:"issuer"`
+	Sans         postgresql.StringArray `db:"sans"`
+	NotAfter     time.Time              `db:"not_after"`
+	CreatedAt    time.Time              `db:"created_at,omitempty"`
+}
+
+type Purge struct {
+	Id          string                 `db:"id"`
+	DomainId    string                 `db:"domain_id"`
+	AccountName string                 `db:"account_name"`
+	Urls        postgresql.StringArray `db:"urls"`
+	IsSoft      bool                   `db:"is_soft"`
+	IsAll       bool                   `db:"is_all"`
+	Status      string                 `db:"status"`
+	CreatedBy   string                 `db:"created_by"`
+	CreatedAt   time.Time              `db:"created_at,omitempty"`
 }
 
 type AuditOutbox struct {

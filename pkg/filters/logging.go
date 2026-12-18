@@ -27,9 +27,3 @@ func (l *LoggingFilter) HandleResponse(c *Context, next HandlerFunc) {
 	}).Info("Request")
 	next(c)
 }
-
-func init() {
-	Register("logging", PhaseLog, func(cfg map[string]any) (any, error) {
-		return &LoggingFilter{}, nil
-	})
-}

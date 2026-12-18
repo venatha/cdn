@@ -11,13 +11,20 @@ import (
 
 func (c *Cache) Purge(site *store.Site, p store.Purge) {
 	bases := map[string]bool{}
-	for _, path := range p.Paths {
-		u, err := url.Parse(path)
-		if err != nil || u.Host != "" || !strings.HasPrefix(u.Path, "/") {
-			log.WithFields(log.Fields{"domain": p.Domain, "path": path}).Error("Invalid purge path")
+	for _, raw := range p.Urls {
+		u, err := url.Parse(raw)
+		host := ""
+		if err == nil {
+			host = store.NormaliseHost(u.Host)
+		}
+		if err != nil || !store.HostMatches(p.Domain, host) {
+			log.WithFields(log.Fields{"domain": p.Domain, "url": raw}).Error("Invalid purge URL")
 			continue
 		}
-		bases[buildKey(site.Config.Cache.Generation, p.Domain, u)] = true
+		if !strings.HasPrefix(u.Path, "/") {
+			u.Path = "/" + u.Path
+		}
+		bases[buildKey(site.Config.Cache.Generation, host, u)] = true
 	}
 
 	keys := c.purgeFills(bases, p.At)
@@ -40,7 +47,7 @@ func (c *Cache) Purge(site *store.Site, p store.Purge) {
 	metricCachePurged.Add(float64(objects))
 	log.WithFields(log.Fields{
 		"domain":  p.Domain,
-		"paths":   len(p.Paths),
+		"urls":    len(p.Urls),
 		"objects": objects,
 		"soft":    p.Soft,
 	}).Info("Purge applied")

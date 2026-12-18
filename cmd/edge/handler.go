@@ -18,10 +18,11 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 	rt := store.GetRuntime()
 
-	site, ok := rt.Domains[r.Host]
+	host := store.NormaliseHost(r.Host)
+	site, ok := rt.Site(host)
 	if !ok {
 		log.WithFields(log.Fields{
-			"host":       r.Host,
+			"host":       host,
 			"request_id": requestId,
 		}).Info("Unknown domain")
 		metricUnknownDomain.Inc()

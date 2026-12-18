@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cdn/pkg/netguard"
 	"crypto/tls"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -32,7 +34,14 @@ func (t *timedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func newTransport(skipVerify bool) http.RoundTripper {
+	dialer := &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control:   netguard.Control,
+	}
 	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = dialer.DialContext
 	t.MaxIdleConnsPerHost = 64
 	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: skipVerify}
 	return &timedTransport{next: t}

@@ -22,12 +22,7 @@ var (
 )
 
 func getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	rt := store.GetRuntime()
-
-	if cert, ok := rt.Certs[hello.ServerName]; ok {
-		return cert, nil
-	}
-	if cert, ok := rt.Certs["default"]; ok {
+	if cert, ok := store.GetRuntime().Cert(store.NormaliseHost(hello.ServerName)); ok {
 		return cert, nil
 	}
 	return nil, fmt.Errorf("no certificate for %q", hello.ServerName)

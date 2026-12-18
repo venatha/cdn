@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cdn/pkg/api/domains"
 	"cdn/pkg/api/regions"
 	"cdn/pkg/api/zones"
 	"cdn/pkg/config"
@@ -57,6 +58,11 @@ func (a *Api) RegisterRoutes() {
 	})
 
 	zones.New(a).Register(zones.Middleware{
+		Authorize: a.Authorize,
+		StaffOnly: a.StaffOnly,
+	})
+
+	domains.New(a).Register(domains.Middleware{
 		Authorize: a.Authorize,
 		StaffOnly: a.StaffOnly,
 	})

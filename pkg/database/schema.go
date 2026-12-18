@@ -56,14 +56,6 @@ func (d *Database) CreateSchema() error {
 			region_id UUID NOT NULL REFERENCES regions (id),
 			PRIMARY KEY (domain_id, region_id)
 		)`, `
-		CREATE TABLE IF NOT EXISTS rules (
-			id UUID PRIMARY KEY,
-			domain_id UUID NOT NULL REFERENCES domains (id) ON DELETE CASCADE,
-			name VARCHAR(250) NOT NULL,
-			is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-			position INTEGER NOT NULL,
-			config JSONB NOT NULL DEFAULT '{}'
-		)`, `
 		CREATE TABLE IF NOT EXISTS certificates (
 			domain_id UUID PRIMARY KEY REFERENCES domains (id) ON DELETE CASCADE,
 			cert_pem TEXT NOT NULL,
@@ -77,7 +69,7 @@ func (d *Database) CreateSchema() error {
 			id UUID PRIMARY KEY,
 			domain_id UUID NOT NULL REFERENCES domains (id) ON DELETE CASCADE,
 			account_name VARCHAR(250) NOT NULL,
-			paths TEXT[] NOT NULL DEFAULT '{}',
+			urls TEXT[] NOT NULL DEFAULT '{}',
 			is_soft BOOLEAN NOT NULL DEFAULT FALSE,
 			is_all BOOLEAN NOT NULL DEFAULT FALSE,
 			status VARCHAR(50) NOT NULL,

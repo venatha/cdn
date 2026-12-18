@@ -625,7 +625,7 @@ type Purge struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	Hostname      string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
-	Paths         []string               `protobuf:"bytes,3,rep,name=paths,proto3" json:"paths,omitempty"`
+	Urls          []string               `protobuf:"bytes,3,rep,name=urls,proto3" json:"urls,omitempty"`
 	At            *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=at,proto3" json:"at,omitempty"`
 	Soft          bool                   `protobuf:"varint,5,opt,name=soft,proto3" json:"soft,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -676,9 +676,9 @@ func (x *Purge) GetHostname() string {
 	return ""
 }
 
-func (x *Purge) GetPaths() []string {
+func (x *Purge) GetUrls() []string {
 	if x != nil {
-		return x.Paths
+		return x.Urls
 	}
 	return nil
 }
@@ -813,11 +813,11 @@ const file_snapshot_proto_rawDesc = "" +
 	"\vCertificate\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12\x19\n" +
 	"\bcert_pem\x18\x02 \x01(\fR\acertPem\x12\x17\n" +
-	"\akey_pem\x18\x03 \x01(\fR\x06keyPem\"\x89\x01\n" +
+	"\akey_pem\x18\x03 \x01(\fR\x06keyPem\"\x87\x01\n" +
 	"\x05Purge\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
-	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x14\n" +
-	"\x05paths\x18\x03 \x03(\tR\x05paths\x12*\n" +
+	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x12\n" +
+	"\x04urls\x18\x03 \x03(\tR\x04urls\x12*\n" +
 	"\x02at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x12\n" +
 	"\x04soft\x18\x05 \x01(\bR\x04soft\"]\n" +
 	"\x06Status\x12'\n" +

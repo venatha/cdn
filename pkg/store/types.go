@@ -44,7 +44,7 @@ type FilterConfig struct {
 
 type Purge struct {
 	Domain string
-	Paths  []string
+	Urls   []string
 	At     time.Time
 	Soft   bool
 }

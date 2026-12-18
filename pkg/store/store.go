@@ -3,6 +3,7 @@ package store
 import (
 	"cdn/pkg/config"
 	"cdn/pkg/filters"
+	"cdn/pkg/netguard"
 	"cdn/pkg/snapshot/snapshotv1"
 	"context"
 	"errors"
@@ -88,7 +89,7 @@ func buildSite(cfg DomainConfig) (*Site, error) {
 
 	var reqFilters []filters.RequestFilter
 	var respFilters []filters.ResponseFilter
-	var logFilters []filters.ResponseFilter
+	logFilters := []filters.ResponseFilter{&filters.LoggingFilter{}}
 
 	for phase, list := range phased {
 		for _, raw := range list {
@@ -122,11 +123,16 @@ func buildSite(cfg DomainConfig) (*Site, error) {
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		if !errors.Is(err, context.Canceled) {
-			log.WithFields(log.Fields{
-				"domain":     cfg.Domain,
-				"request_id": r.Header.Get("X-Request-Id"),
-			}).WithError(err).Error("Origin request failed")
+		fields := log.Fields{
+			"domain":     cfg.Domain,
+			"request_id": r.Header.Get("X-Request-Id"),
+		}
+		switch {
+		case errors.Is(err, netguard.ErrBlocked):
+			log.WithFields(fields).WithError(err).Warn("Origin address not allowed")
+			metricOriginErrors.WithLabelValues(cfg.Domain).Inc()
+		case !errors.Is(err, context.Canceled):
+			log.WithFields(fields).WithError(err).Error("Origin request failed")
 			metricOriginErrors.WithLabelValues(cfg.Domain).Inc()
 		}
 		w.WriteHeader(http.StatusBadGateway)

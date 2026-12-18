@@ -74,7 +74,7 @@ message Certificate {
 message Purge {
   string id = 1;
   string hostname = 2;
-  repeated string paths = 3;
+  repeated string urls = 3;
   google.protobuf.Timestamp at = 4;
   bool soft = 5;
 }

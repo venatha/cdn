@@ -212,7 +212,7 @@ func (s *Store) applyPurge(p *snapshotv1.Purge) {
 		at = p.At.AsTime()
 	}
 	if s.OnPurge != nil {
-		s.OnPurge(site, Purge{Domain: p.Hostname, Paths: p.Paths, At: at, Soft: p.Soft})
+		s.OnPurge(site, Purge{Domain: p.Hostname, Urls: p.Urls, At: at, Soft: p.Soft})
 	}
 	metricPurges.WithLabelValues("applied").Inc()
 }
