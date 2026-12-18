@@ -5,6 +5,7 @@ import (
 	"cdn/pkg/api/domains"
 	"cdn/pkg/api/nodes"
 	"cdn/pkg/api/regions"
+	"cdn/pkg/api/rollout"
 	"cdn/pkg/api/zones"
 	"cdn/pkg/config"
 	"cdn/pkg/database"
@@ -75,6 +76,11 @@ func (a *Api) RegisterRoutes() {
 	})
 
 	configversions.New(a).Register(configversions.Middleware{
+		Authorize: a.Authorize,
+		StaffOnly: a.StaffOnly,
+	})
+
+	rollout.New(a).Register(rollout.Middleware{
 		Authorize: a.Authorize,
 		StaffOnly: a.StaffOnly,
 	})

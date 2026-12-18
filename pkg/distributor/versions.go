@@ -5,13 +5,15 @@ import (
 	"cdn/pkg/snapshot/snapshotv1"
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/fernet/fernet-go"
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/protobuf/proto"
 )
 
-// load restores the latest snapshot and replays the deltas after it.
+// load restores the promoted state from the stored snapshot, then replays the deltas after it to rebuild
+// the promoted and latest states.
 func (d *Distributor) load() error {
 	snap, err := d.db.GetConfigSnapshot()
 	if err != nil && !errors.Is(err, database.ErrNotFound) {
@@ -25,15 +27,25 @@ func (d *Distributor) load() error {
 		if err := d.unseal(s.Certificates); err != nil {
 			return err
 		}
-		d.version = s.Version
+		d.promoted = s.Version
 		d.snapshotVersion = s.Version
 		for _, dom := range s.Domains {
-			d.domains[dom.Hostname] = dom
+			d.promotedDomains[dom.Hostname] = dom
 		}
 		for _, c := range s.Certificates {
-			d.certs[c.Hostname] = c
+			d.promotedCerts[c.Hostname] = c
 		}
 	}
+
+	state, err := d.db.GetRolloutState()
+	if err != nil {
+		return err
+	}
+	d.halted, d.rolledBack, d.reason = state.IsHalted, state.IsRolledBack, state.Reason
+
+	d.version = d.promoted
+	d.domains = maps.Clone(d.promotedDomains)
+	d.certs = maps.Clone(d.promotedCerts)
 
 	versions, err := d.db.GetConfigVersions()
 	if err != nil {
@@ -56,86 +68,110 @@ func (d *Distributor) load() error {
 		}
 		applyDelta(d.domains, d.certs, &delta)
 		d.version = delta.Version
+		if delta.Version <= state.PromotedVersion {
+			applyDelta(d.promotedDomains, d.promotedCerts, &delta)
+			d.promoted = delta.Version
+		}
 	}
 
-	metricVersion.Set(float64(d.version))
+	d.updateMetricsLocked()
 	log.WithFields(log.Fields{
-		"version":      d.version,
-		"domains":      len(d.domains),
-		"certificates": len(d.certs),
-		"history":      len(d.history),
+		"version":          d.version,
+		"promoted_version": d.promoted,
+		"domains":          len(d.domains),
+		"certificates":     len(d.certs),
+		"history":          len(d.history),
 	}).Info("Loaded config versions")
 	return nil
 }
 
-func (d *Distributor) persistLocked(delta *snapshotv1.Delta, domains map[string]*snapshotv1.Domain, certs map[string]*snapshotv1.Certificate) error {
+// pruneFloor is the newest version whose delta is no longer needed: older than the last keepVersions,
+// and not needed to rebuild the promoted state from the snapshot or move it forward.
+func (d *Distributor) pruneFloor(keepFrom uint64) uint64 {
+	if d.version <= keepVersions {
+		return 0
+	}
+	return min(keepFrom, d.version-keepVersions)
+}
+
+func (d *Distributor) persistLocked(delta *snapshotv1.Delta) error {
 	sealed := proto.Clone(delta).(*snapshotv1.Delta)
 	sealed.UpsertedCertificates = d.seal(delta.UpsertedCertificates)
 	deltaBytes, err := proto.Marshal(sealed)
 	if err != nil {
 		return err
 	}
-
-	var snapBytes []byte
-	if delta.Version-d.snapshotVersion >= snapshotEvery || d.snapshotVersion == 0 {
-		if snapBytes, err = d.marshalSnapshot(delta.Version, domains, certs); err != nil {
-			return err
-		}
-	}
-	if err := d.db.SaveConfigVersion(delta.Version, deltaBytes, snapBytes, keepVersions); err != nil {
-		return err
-	}
-	if snapBytes != nil {
-		d.snapshotVersion = delta.Version
-	}
-	return nil
+	return d.db.SaveConfigVersion(delta.Version, deltaBytes, d.pruneFloor(d.snapshotVersion))
 }
 
 func (d *Distributor) saveSnapshot() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.version == d.snapshotVersion {
+	return d.saveSnapshotLocked()
+}
+
+// saveSnapshotLocked stores the promoted state, which restarts rebuild from.
+func (d *Distributor) saveSnapshotLocked() error {
+	if d.promoted == d.snapshotVersion {
 		return nil
 	}
-	snapBytes, err := d.marshalSnapshot(d.version, d.domains, d.certs)
+	snap := snapshotFor(d.promoted, d.promotedDomains, d.promotedCerts)
+	snap.Certificates = d.seal(snap.Certificates)
+	snapBytes, err := proto.Marshal(snap)
 	if err != nil {
 		return err
 	}
-	if err := d.db.SaveConfigSnapshot(d.version, snapBytes); err != nil {
+	if err := d.db.SaveConfigSnapshot(d.promoted, snapBytes); err != nil {
 		return err
 	}
-	d.snapshotVersion = d.version
-	log.WithFields(log.Fields{"version": d.version}).Info("Saved config snapshot")
+	d.snapshotVersion = d.promoted
+	log.WithFields(log.Fields{"version": d.promoted}).Info("Saved config snapshot")
 	return nil
-}
-
-func (d *Distributor) marshalSnapshot(version uint64, domains map[string]*snapshotv1.Domain, certs map[string]*snapshotv1.Certificate) ([]byte, error) {
-	snap := snapshotFor(version, domains, certs)
-	snap.Certificates = d.seal(snap.Certificates)
-	return proto.Marshal(snap)
 }
 
 func (d *Distributor) addHistoryLocked(delta *snapshotv1.Delta) {
 	d.history = append(d.history, delta)
-	if len(d.history) > keepVersions {
-		d.history = d.history[len(d.history)-keepVersions:]
+	floor := d.pruneFloor(d.promoted)
+	i := 0
+	for i < len(d.history) && d.history[i].Version <= floor {
+		i++
 	}
+	d.history = d.history[i:]
 }
 
-// updateFor returns what an agent at version needs to reach the current version, or nil if it is current.
-func (d *Distributor) updateFor(version uint64) *snapshotv1.Update {
+// targetLocked is the version a region's nodes should run: canaries run the latest unless rolled back,
+// everyone else runs the promoted version.
+func (d *Distributor) targetLocked(regionId string) (uint64, map[string]*snapshotv1.Domain, map[string]*snapshotv1.Certificate) {
+	if d.canary[regionId] && !d.rolledBack {
+		return d.version, d.domains, d.certs
+	}
+	return d.promoted, d.promotedDomains, d.promotedCerts
+}
+
+// updateFor returns what a node at version needs to reach its region's target, or nil if it is there.
+// Nodes ahead of their target (rolled back or no longer canary) get a snapshot of the target.
+func (d *Distributor) updateFor(version uint64, regionId string) *snapshotv1.Update {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 
-	if version == d.version || d.version == 0 {
+	target, domains, certs := d.targetLocked(regionId)
+	if version == target || target == 0 {
 		return nil
 	}
-	for i, delta := range d.history {
-		if delta.FromVersion == version {
-			return &snapshotv1.Update{Update: &snapshotv1.Update_Delta{Delta: mergeDeltas(d.history[i:])}}
+	if version < target {
+		for i, delta := range d.history {
+			if delta.FromVersion != version {
+				continue
+			}
+			for j := i; j < len(d.history); j++ {
+				if d.history[j].Version == target {
+					return &snapshotv1.Update{Update: &snapshotv1.Update_Delta{Delta: mergeDeltas(d.history[i : j+1])}}
+				}
+			}
+			break
 		}
 	}
-	return &snapshotv1.Update{Update: &snapshotv1.Update_Snapshot{Snapshot: snapshotFor(d.version, d.domains, d.certs)}}
+	return &snapshotv1.Update{Update: &snapshotv1.Update_Snapshot{Snapshot: snapshotFor(target, domains, certs)}}
 }
 
 func mergeDeltas(deltas []*snapshotv1.Delta) *snapshotv1.Delta {

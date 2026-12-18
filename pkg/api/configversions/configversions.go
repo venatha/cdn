@@ -22,6 +22,7 @@ func versionResponse(v database.ConfigVersion) (cdnStructs.ConfigVersionResponse
 		UpsertedCertificates: []string{},
 		DeletedCertificates:  delta.DeletedCertificates,
 		CreatedAt:            v.CreatedAt,
+		PromotedAt:           v.PromotedAt,
 	}
 	for _, d := range delta.UpsertedDomains {
 		response.UpsertedDomains = append(response.UpsertedDomains, d.Hostname)

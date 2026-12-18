@@ -11,7 +11,6 @@ import (
 const (
 	purgeBatch      = 500
 	purgeDoneEvery  = 10 * time.Second
-	purgeActive     = 10 * time.Minute
 	purgeKeep       = 30 * 24 * time.Hour
 	purgePruneEvery = time.Hour
 )
@@ -34,7 +33,7 @@ func (d *Distributor) watchPurges() {
 		now := time.Now()
 		if now.Sub(lastDone) >= purgeDoneEvery {
 			lastDone = now
-			if n, err := d.db.MarkPurgesDone(now.Add(-purgeActive)); err != nil {
+			if n, err := d.db.MarkPurgesDone(now.Add(-nodeActive)); err != nil {
 				log.WithError(err).Error("Failed to mark purges done")
 			} else if n > 0 {
 				log.WithFields(log.Fields{"purges": n}).Info("Purges done")

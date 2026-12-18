@@ -15,6 +15,7 @@ type Region struct {
 	UnicastV4   string    `db:"unicast_v4"`
 	UnicastV6   string    `db:"unicast_v6"`
 	IsEnabled   bool      `db:"is_enabled"`
+	IsCanary    bool      `db:"is_canary"`
 	TokenHash   string    `db:"token_hash,omitempty"`
 	CreatedAt   time.Time `db:"created_at,omitempty"`
 }

@@ -10,16 +10,18 @@ import (
 )
 
 type ConfigData struct {
-	Domains      []Domain
-	RegionCodes  map[string][]string
-	Certificates []Certificate
-	PurgeAllIds  []string
+	Domains       []Domain
+	RegionCodes   map[string][]string
+	Certificates  []Certificate
+	PurgeAllIds   []string
+	CanaryRegions map[string]bool
 }
 
 type ConfigVersion struct {
-	Version   uint64    `db:"version"`
-	Delta     []byte    `db:"delta"`
-	CreatedAt time.Time `db:"created_at,omitempty"`
+	Version    uint64     `db:"version"`
+	Delta      []byte     `db:"delta"`
+	CreatedAt  time.Time  `db:"created_at,omitempty"`
+	PromotedAt *time.Time `db:"promoted_at,omitempty"`
 }
 
 type ConfigSnapshot struct {
@@ -40,7 +42,7 @@ func (d *Database) ConfigChanges() (int64, error) {
 
 // LoadConfig reads everything the distributor compiles in one consistent read.
 func (d *Database) LoadConfig() (*ConfigData, error) {
-	data := &ConfigData{RegionCodes: map[string][]string{}}
+	data := &ConfigData{RegionCodes: map[string][]string{}, CanaryRegions: map[string]bool{}}
 	err := d.session.TxContext(context.Background(), func(sess db.Session) error {
 		err := sess.SQL().
 			Select("d.*").
@@ -84,6 +86,14 @@ func (d *Database) LoadConfig() (*ConfigData, error) {
 		for _, p := range purges {
 			data.PurgeAllIds = append(data.PurgeAllIds, p.Id)
 		}
+
+		var canary []Region
+		if err := sess.Collection("regions").Find(db.Cond{"is_canary": true}).Select("id").All(&canary); err != nil {
+			return err
+		}
+		for _, r := range canary {
+			data.CanaryRegions[r.Id] = true
+		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	return data, err
@@ -107,30 +117,18 @@ func (d *Database) GetConfigVersions() ([]ConfigVersion, error) {
 	return versions, err
 }
 
-// SaveConfigVersion stores a delta, optionally the full snapshot, and drops deltas older than keep.
-func (d *Database) SaveConfigVersion(version uint64, delta []byte, snapshot []byte, keep uint64) error {
+// SaveConfigVersion stores a delta and drops deltas up to and including pruneTo.
+func (d *Database) SaveConfigVersion(version uint64, delta []byte, pruneTo uint64) error {
 	return d.session.Tx(func(sess db.Session) error {
 		if _, err := sess.Collection("config_versions").Insert(ConfigVersion{Version: version, Delta: delta}); err != nil {
 			return err
 		}
-		if snapshot != nil {
-			if err := saveSnapshot(sess, version, snapshot); err != nil {
-				return err
-			}
-		}
-		if version > keep {
-			return sess.Collection("config_versions").Find(db.Cond{"version <=": version - keep}).Delete()
-		}
-		return nil
+		return sess.Collection("config_versions").Find(db.Cond{"version <=": pruneTo}).Delete()
 	})
 }
 
 func (d *Database) SaveConfigSnapshot(version uint64, snapshot []byte) error {
-	return saveSnapshot(d.session, version, snapshot)
-}
-
-func saveSnapshot(sess db.Session, version uint64, snapshot []byte) error {
-	_, err := sess.SQL().Exec(`
+	_, err := d.session.SQL().Exec(`
 		INSERT INTO config_snapshot (id, version, snapshot, updated_at) VALUES (1, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, snapshot = EXCLUDED.snapshot, updated_at = EXCLUDED.updated_at`,
 		version, snapshot, time.Now())

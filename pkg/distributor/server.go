@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,9 +22,14 @@ import (
 )
 
 type subscriber struct {
+	regionId  string
+	node      string
 	wake      chan struct{}
 	sent      atomic.Uint64
 	purgeSent uint64
+
+	mu    sync.Mutex
+	steps []step
 }
 
 type regionKey struct{}
@@ -100,8 +106,9 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 		log.WithFields(fields).WithFields(log.Fields{"applied_purge": hello.AppliedPurge, "seq": purgeStart}).Warn("Sent purge reset")
 	}
 
-	sub := &subscriber{wake: make(chan struct{}, 1), purgeSent: purgeStart}
+	sub := &subscriber{regionId: region.Id, node: hello.Node, wake: make(chan struct{}, 1), purgeSent: purgeStart}
 	sub.sent.Store(hello.AppliedVersion)
+	sub.record(hello.AppliedVersion, hello.Ready, time.Now())
 	sub.wake <- struct{}{}
 	d.mu.Lock()
 	d.subscribers[sub] = struct{}{}
@@ -124,6 +131,7 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 				return
 			}
 			d.report(region, r)
+			sub.record(r.AppliedVersion, r.Ready, time.Now())
 			if r.Error != "" {
 				// The edge kept r.AppliedVersion; the next version is sent from there instead of resending now.
 				sub.sent.Store(r.AppliedVersion)
@@ -138,7 +146,7 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 		case <-stream.Context().Done():
 			return stream.Context().Err()
 		case <-sub.wake:
-			if update := d.updateFor(sub.sent.Load()); update != nil {
+			if update := d.updateFor(sub.sent.Load(), sub.regionId); update != nil {
 				kind, version := "delta", update.GetDelta().GetVersion()
 				if snap := update.GetSnapshot(); snap != nil {
 					kind, version = "snapshot", snap.Version

@@ -52,6 +52,7 @@ func regionFor(id string, r cdnStructs.RegionRequest) database.Region {
 		UnicastV4:   r.UnicastV4,
 		UnicastV6:   r.UnicastV6,
 		IsEnabled:   r.IsEnabled,
+		IsCanary:    r.IsCanary,
 	}
 }
 
@@ -65,6 +66,7 @@ func regionResponse(r database.Region) cdnStructs.RegionResponse {
 		UnicastV4:   r.UnicastV4,
 		UnicastV6:   r.UnicastV6,
 		IsEnabled:   r.IsEnabled,
+		IsCanary:    r.IsCanary,
 		HasToken:    r.TokenHash != "",
 	}
 }

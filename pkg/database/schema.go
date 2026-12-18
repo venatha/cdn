@@ -23,6 +23,7 @@ func (d *Database) CreateSchema() error {
 			unicast_v4 VARCHAR(50) NOT NULL DEFAULT '',
 			unicast_v6 VARCHAR(50) NOT NULL DEFAULT '',
 			is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+			is_canary BOOLEAN NOT NULL DEFAULT FALSE,
 			token_hash VARCHAR(64) NOT NULL DEFAULT '',
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`, `
@@ -94,7 +95,8 @@ func (d *Database) CreateSchema() error {
 		CREATE TABLE IF NOT EXISTS config_versions (
 			version BIGINT PRIMARY KEY,
 			delta BYTEA NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			promoted_at TIMESTAMPTZ
 		)`, `
 		CREATE TABLE IF NOT EXISTS config_snapshot (
 			id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -118,6 +120,15 @@ func (d *Database) CreateSchema() error {
 			counter BIGINT NOT NULL
 		)`, `
 		INSERT INTO config_changes (id, counter) VALUES (1, 0) ON CONFLICT DO NOTHING`, `
+		CREATE TABLE IF NOT EXISTS rollout_state (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			promoted_version BIGINT NOT NULL DEFAULT 0,
+			is_halted BOOLEAN NOT NULL DEFAULT FALSE,
+			is_rolled_back BOOLEAN NOT NULL DEFAULT FALSE,
+			reason VARCHAR(250) NOT NULL DEFAULT '',
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`, `
+		INSERT INTO rollout_state (id) VALUES (1) ON CONFLICT DO NOTHING`, `
 		CREATE OR REPLACE FUNCTION config_changed() RETURNS trigger AS $$
 		BEGIN
 			UPDATE config_changes SET counter = counter + 1 WHERE id = 1;

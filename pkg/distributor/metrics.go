@@ -10,6 +10,18 @@ var (
 		Name: "distributor_config_version",
 		Help: "Latest compiled config version.",
 	})
+	metricPromotedVersion = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "distributor_promoted_version",
+		Help: "Config version running outside canary regions.",
+	})
+	metricVersionsWaiting = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "distributor_versions_waiting",
+		Help: "Versions compiled but not yet promoted beyond canary regions.",
+	})
+	metricRolloutHalted = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "distributor_rollout_halted",
+		Help: "1 while promotion is halted by staff.",
+	})
 	metricVersions = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "distributor_config_versions_total",
 		Help: "Config versions created.",

@@ -4,6 +4,7 @@ import (
 	"cdn/pkg/database"
 	"cdn/pkg/snapshot/snapshotv1"
 	"crypto/tls"
+	"maps"
 	"os"
 	"slices"
 	"time"
@@ -49,6 +50,11 @@ func (d *Distributor) compile() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	if !maps.Equal(d.canary, data.CanaryRegions) {
+		d.canary = data.CanaryRegions
+		d.wakeLocked()
+	}
+
 	delta := diff(d.domains, domains, d.certs, certs)
 	if empty(delta) {
 		d.setPurgeAllVersion(data.PurgeAllIds)
@@ -58,7 +64,7 @@ func (d *Distributor) compile() error {
 	delta.FromVersion = d.version
 	delta.Version = d.version + 1
 
-	if err := d.persistLocked(delta, domains, certs); err != nil {
+	if err := d.persistLocked(delta); err != nil {
 		return err
 	}
 	d.version = delta.Version
@@ -69,8 +75,8 @@ func (d *Distributor) compile() error {
 	d.setPurgeAllVersion(data.PurgeAllIds)
 
 	metricCompileDuration.Observe(time.Since(start).Seconds())
-	metricVersion.Set(float64(d.version))
 	metricVersions.Inc()
+	d.updateMetricsLocked()
 	log.WithFields(log.Fields{
 		"version":               delta.Version,
 		"domains":               len(domains),

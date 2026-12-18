@@ -32,12 +32,19 @@ type Distributor struct {
 
 	mu              sync.RWMutex
 	version         uint64
-	snapshotVersion uint64
 	domains         map[string]*snapshotv1.Domain
 	certs           map[string]*snapshotv1.Certificate
+	promoted        uint64
+	promotedDomains map[string]*snapshotv1.Domain
+	promotedCerts   map[string]*snapshotv1.Certificate
+	snapshotVersion uint64
 	history         []*snapshotv1.Delta
 	defaultCert     *snapshotv1.Certificate
 	subscribers     map[*subscriber]struct{}
+	canary          map[string]bool
+	halted          bool
+	rolledBack      bool
+	reason          string
 
 	purgeSeq atomic.Uint64
 	ready    atomic.Bool
@@ -54,12 +61,15 @@ func New(cfg config.Distributor) *Distributor {
 		log.WithError(err).Fatal("Failed to connect to database")
 	}
 	return &Distributor{
-		cfg:         cfg,
-		db:          db,
-		keys:        keys,
-		domains:     map[string]*snapshotv1.Domain{},
-		certs:       map[string]*snapshotv1.Certificate{},
-		subscribers: map[*subscriber]struct{}{},
+		cfg:             cfg,
+		db:              db,
+		keys:            keys,
+		domains:         map[string]*snapshotv1.Domain{},
+		certs:           map[string]*snapshotv1.Certificate{},
+		promotedDomains: map[string]*snapshotv1.Domain{},
+		promotedCerts:   map[string]*snapshotv1.Certificate{},
+		subscribers:     map[*subscriber]struct{}{},
+		canary:          map[string]bool{},
 	}
 }
 
@@ -92,6 +102,7 @@ func (d *Distributor) Run() {
 	}
 	d.purgeSeq.Store(latest)
 	go d.watchPurges()
+	go d.watchRollout()
 	go d.serve()
 	d.ready.Store(true)
 	d.watch()
