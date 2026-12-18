@@ -38,14 +38,14 @@ func (d *Database) CreatePurge(purge *Purge) error {
 	})
 }
 
-func (d *Database) PurgeAll(purge *Purge) (int, error) {
-	var generation int
+func (d *Database) PurgeAll(purge *Purge) (int64, error) {
+	var generation int64
 	err := d.session.Tx(func(sess db.Session) error {
 		if _, err := sess.SQL().Exec(`SELECT pg_advisory_xact_lock(?)`, purgeLock); err != nil {
 			return err
 		}
 		row, err := sess.SQL().QueryRow(`
-			UPDATE domains SET generation = generation + 1, updated_at = ?
+			UPDATE domains SET generation = nextval('domain_generation'), updated_at = ?
 			WHERE id = ? RETURNING generation`, time.Now(), purge.DomainId)
 		if err != nil {
 			return err

@@ -122,7 +122,7 @@ func domainFor(dom database.Domain, regions []string) *snapshotv1.Domain {
 		Enabled:    dom.CacheEnabled,
 		Extensions: []string(dom.CacheExtensions),
 		DefaultTtl: int32(dom.CacheDefaultTtl),
-		Generation: int32(dom.Generation),
+		Generation: dom.Generation,
 		MaxBytes:   dom.CacheMaxBytes,
 	}
 	if dom.CacheStaleIfError != nil {

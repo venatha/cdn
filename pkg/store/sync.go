@@ -251,7 +251,7 @@ func domainConfig(d *snapshotv1.Domain) DomainConfig {
 			Enabled:    c.GetEnabled(),
 			Extensions: c.GetExtensions(),
 			DefaultTTL: int(c.GetDefaultTtl()),
-			Generation: int(c.GetGeneration()),
+			Generation: c.GetGeneration(),
 			MaxBytes:   c.GetMaxBytes(),
 		},
 	}

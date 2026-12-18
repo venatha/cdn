@@ -10,8 +10,8 @@ import (
 	"strings"
 )
 
-func buildKey(generation int, host string, u *url.URL) string {
-	key := strconv.Itoa(generation) + ":" + host + u.Path + "?" + u.Query().Encode()
+func buildKey(generation int64, host string, u *url.URL) string {
+	key := strconv.FormatInt(generation, 10) + ":" + host + u.Path + "?" + u.Query().Encode()
 	return hash(key)
 }
 

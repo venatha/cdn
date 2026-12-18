@@ -39,6 +39,7 @@ func (d *Database) CreateSchema() error {
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			UNIQUE (account_name, name)
 		)`, `
+		CREATE SEQUENCE IF NOT EXISTS domain_generation`, `
 		CREATE TABLE IF NOT EXISTS domains (
 			id UUID PRIMARY KEY,
 			account_name VARCHAR(250) NOT NULL,
@@ -53,7 +54,7 @@ func (d *Database) CreateSchema() error {
 			cache_max_bytes BIGINT NOT NULL DEFAULT 0,
 			cache_stale_if_error INTEGER,
 			cache_stale_while_revalidate INTEGER,
-			generation INTEGER NOT NULL DEFAULT 0,
+			generation BIGINT NOT NULL DEFAULT nextval('domain_generation'),
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`, `
@@ -132,7 +133,16 @@ func (d *Database) CreateSchema() error {
 		CREATE OR REPLACE TRIGGER regions_config_changed AFTER INSERT OR UPDATE OR DELETE ON regions
 		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
 		CREATE OR REPLACE TRIGGER zones_config_changed AFTER UPDATE OF status ON zones
-		FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION config_changed()`,
+		FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION config_changed()`, `
+		CREATE OR REPLACE FUNCTION zone_serving() RETURNS trigger AS $$
+		BEGIN
+			UPDATE domains SET generation = nextval('domain_generation') WHERE zone_id = NEW.id;
+			RETURN NULL;
+		END
+		$$ LANGUAGE plpgsql`, `
+		CREATE OR REPLACE TRIGGER zones_serving AFTER UPDATE OF status ON zones
+		FOR EACH ROW WHEN (OLD.status NOT IN ('verified', 'failing') AND NEW.status IN ('verified', 'failing'))
+		EXECUTE FUNCTION zone_serving()`,
 	}
 
 	return d.session.Tx(func(sess db.Session) error {

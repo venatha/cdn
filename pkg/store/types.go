@@ -29,7 +29,7 @@ type CacheConfig struct {
 	Enabled    bool
 	Extensions []string
 	DefaultTTL int
-	Generation int
+	Generation int64
 	MaxBytes   int64
 
 	StaleIfError         *int

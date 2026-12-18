@@ -46,7 +46,7 @@ type Domain struct {
 	CacheMaxBytes             int64                  `db:"cache_max_bytes"`
 	CacheStaleIfError         *int                   `db:"cache_stale_if_error"`
 	CacheStaleWhileRevalidate *int                   `db:"cache_stale_while_revalidate"`
-	Generation                int                    `db:"generation"`
+	Generation                int64                  `db:"generation,omitempty"`
 	CreatedAt                 time.Time              `db:"created_at,omitempty"`
 	UpdatedAt                 time.Time              `db:"updated_at,omitempty"`
 }

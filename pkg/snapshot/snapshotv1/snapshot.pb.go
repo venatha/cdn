@@ -430,7 +430,7 @@ type Cache struct {
 	Enabled              bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	Extensions           []string               `protobuf:"bytes,2,rep,name=extensions,proto3" json:"extensions,omitempty"`
 	DefaultTtl           int32                  `protobuf:"varint,3,opt,name=default_ttl,json=defaultTtl,proto3" json:"default_ttl,omitempty"`
-	Generation           int32                  `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
+	Generation           int64                  `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
 	MaxBytes             int64                  `protobuf:"varint,5,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
 	StaleIfError         *int32                 `protobuf:"varint,6,opt,name=stale_if_error,json=staleIfError,proto3,oneof" json:"stale_if_error,omitempty"`
 	StaleWhileRevalidate *int32                 `protobuf:"varint,7,opt,name=stale_while_revalidate,json=staleWhileRevalidate,proto3,oneof" json:"stale_while_revalidate,omitempty"`
@@ -489,7 +489,7 @@ func (x *Cache) GetDefaultTtl() int32 {
 	return 0
 }
 
-func (x *Cache) GetGeneration() int32 {
+func (x *Cache) GetGeneration() int64 {
 	if x != nil {
 		return x.Generation
 	}
@@ -954,7 +954,7 @@ const file_snapshot_proto_rawDesc = "" +
 	"\vdefault_ttl\x18\x03 \x01(\x05R\n" +
 	"defaultTtl\x12\x1e\n" +
 	"\n" +
-	"generation\x18\x04 \x01(\x05R\n" +
+	"generation\x18\x04 \x01(\x03R\n" +
 	"generation\x12\x1b\n" +
 	"\tmax_bytes\x18\x05 \x01(\x03R\bmaxBytes\x12)\n" +
 	"\x0estale_if_error\x18\x06 \x01(\x05H\x00R\fstaleIfError\x88\x01\x01\x129\n" +
