@@ -64,6 +64,7 @@ func (a *Api) RegionUpdate(c *gin.Context) {
 	}
 
 	region := regionFor(regionId, request)
+	region.TokenHash = existing.TokenHash
 	if err := a.Database().UpdateRegion(&region); err != nil {
 		a.LogMessage(c, http.StatusInternalServerError, err, "Failed to update region")
 		a.ReturnJson(c, http.StatusInternalServerError, "Failed to update region, Please contact support")

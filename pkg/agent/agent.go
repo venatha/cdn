@@ -4,144 +4,170 @@ import (
 	"cdn/pkg/config"
 	"cdn/pkg/snapshot/snapshotv1"
 	"context"
+	"crypto/tls"
 	"errors"
-	"strings"
+	"net"
 	"time"
 
 	log "github.com/sirupsen/logrus"
-	clientv3 "go.etcd.io/etcd/client/v3"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 )
 
+const reportInterval = 30 * time.Second
+
 type Agent struct {
-	etcd *clientv3.Client
-	edge snapshotv1.EdgeClient
+	node        string
+	edge        snapshotv1.EdgeClient
+	distributor snapshotv1.DistributorClient
+}
+
+type token struct {
+	value     string
+	plaintext bool
+}
+
+func (t token) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + t.value}, nil
+}
+
+func (t token) RequireTransportSecurity() bool {
+	return !t.plaintext
 }
 
 func New(cfg config.Agent) *Agent {
-	cli, err := clientv3.New(clientv3.Config{Endpoints: cfg.EtcdEndpoints})
-	if err != nil {
-		log.WithError(err).Fatal("Failed to create etcd client")
-	}
-
-	conn, err := grpc.NewClient("unix://"+cfg.SocketPath, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	edgeConn, err := grpc.NewClient("unix://"+cfg.SocketPath, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		log.WithFields(log.Fields{"path": cfg.SocketPath}).WithError(err).Fatal("Failed to create edge client")
 	}
 
-	return &Agent{etcd: cli, edge: snapshotv1.NewEdgeClient(conn)}
+	plaintext := isLocal(cfg.DistributorAddr)
+	transport := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+	if plaintext {
+		transport = insecure.NewCredentials()
+	}
+	distConn, err := grpc.NewClient(cfg.DistributorAddr,
+		grpc.WithTransportCredentials(transport),
+		grpc.WithPerRPCCredentials(token{value: cfg.Token, plaintext: plaintext}),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(snapshotv1.MaxMessageBytes)),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second}),
+	)
+	if err != nil {
+		log.WithFields(log.Fields{"addr": cfg.DistributorAddr}).WithError(err).Fatal("Failed to create distributor client")
+	}
+
+	return &Agent{
+		node:        cfg.NodeName,
+		edge:        snapshotv1.NewEdgeClient(edgeConn),
+		distributor: snapshotv1.NewDistributorClient(distConn),
+	}
+}
+
+func isLocal(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
 func (a *Agent) Run() {
 	for {
 		err := a.sync()
-		log.WithError(err).Error("Edge sync stopped, retrying")
-		time.Sleep(time.Second)
+		log.WithError(err).Error("Sync stopped, retrying")
+		time.Sleep(2 * time.Second)
 	}
 }
 
+// sync relays updates from the distributor to the edge and the edge's status back, until either stream fails.
 func (a *Agent) sync() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	stream, err := a.edge.Sync(ctx)
+	edge, err := a.edge.Sync(ctx)
 	if err != nil {
 		return err
 	}
-	status, err := stream.Recv()
+	status, err := edge.Recv()
 	if err != nil {
 		return err
 	}
 	log.WithFields(log.Fields{"applied_version": status.AppliedVersion, "ready": status.Ready}).Info("Edge connected")
 
-	snap, purges, rev, err := a.load(ctx)
+	dist, err := a.distributor.Subscribe(ctx)
 	if err != nil {
 		return err
 	}
-	if snap.Version != status.AppliedVersion {
-		if err := sendSnapshot(stream, snap); err != nil {
-			return err
-		}
+	if err := dist.Send(a.report(status)); err != nil {
+		return err
 	}
-	for _, p := range purges {
-		if err := sendPurge(stream, p); err != nil {
-			return err
-		}
-	}
+	log.Info("Subscribed to distributor")
 
-	errc := make(chan error, 1)
+	errc := make(chan error, 2)
+	statuses := make(chan *snapshotv1.Status)
 	go func() {
 		for {
-			st, err := stream.Recv()
+			update, err := dist.Recv()
 			if err != nil {
 				errc <- err
 				return
 			}
-			if st.Error != "" {
-				log.WithFields(log.Fields{"applied_version": st.AppliedVersion}).WithError(errors.New(st.Error)).Error("Edge rejected config")
-				continue
+			if snap := update.GetSnapshot(); snap != nil {
+				log.WithFields(log.Fields{"version": snap.Version, "domains": len(snap.Domains)}).Info("Received snapshot")
+			} else if delta := update.GetDelta(); delta != nil {
+				log.WithFields(log.Fields{"from_version": delta.FromVersion, "version": delta.Version}).Info("Received delta")
 			}
-			log.WithFields(log.Fields{"applied_version": st.AppliedVersion}).Info("Edge applied config")
+			if err := edge.Send(update); err != nil {
+				errc <- err
+				return
+			}
+		}
+	}()
+	go func() {
+		for {
+			st, err := edge.Recv()
+			if err != nil {
+				errc <- err
+				return
+			}
+			select {
+			case statuses <- st:
+			case <-ctx.Done():
+				return
+			}
 		}
 	}()
 
-	watch := a.etcd.Watch(clientv3.WithRequireLeader(ctx), rootPrefix, clientv3.WithPrefix(), clientv3.WithRev(rev+1))
+	ticker := time.NewTicker(reportInterval)
+	defer ticker.Stop()
 	for {
 		select {
 		case err := <-errc:
 			return err
-		case resp, ok := <-watch:
-			if !ok {
-				return errors.New("etcd watch closed")
+		case status = <-statuses:
+			if status.Error != "" {
+				log.WithFields(log.Fields{"applied_version": status.AppliedVersion}).WithError(errors.New(status.Error)).Error("Edge rejected config")
+			} else {
+				log.WithFields(log.Fields{"applied_version": status.AppliedVersion}).Info("Edge applied config")
 			}
-			if err := resp.Err(); err != nil {
+			if err := dist.Send(a.report(status)); err != nil {
 				return err
 			}
-
-			reload := false
-			var purges []*snapshotv1.Purge
-			for _, ev := range resp.Events {
-				key := string(ev.Kv.Key)
-				if !strings.HasPrefix(key, purgePrefix) {
-					reload = true
-					continue
-				}
-				if ev.Type != clientv3.EventTypePut {
-					continue
-				}
-				p, err := purgeFor(key, ev.Kv.Value)
-				if err != nil {
-					log.WithFields(log.Fields{"key": key}).WithError(err).Error("Invalid purge")
-					continue
-				}
-				purges = append(purges, p)
-			}
-
-			if reload {
-				snap, _, _, err := a.load(ctx)
-				if err != nil {
-					return err
-				}
-				if err := sendSnapshot(stream, snap); err != nil {
-					return err
-				}
-			}
-			for _, p := range purges {
-				if err := sendPurge(stream, p); err != nil {
-					return err
-				}
+		case <-ticker.C:
+			if err := dist.Send(a.report(status)); err != nil {
+				return err
 			}
 		}
 	}
 }
 
-func sendSnapshot(stream snapshotv1.Edge_SyncClient, snap *snapshotv1.Snapshot) error {
-	log.WithFields(log.Fields{"version": snap.Version, "domains": len(snap.Domains)}).Info("Sending snapshot")
-	return stream.Send(&snapshotv1.Update{Update: &snapshotv1.Update_Snapshot{Snapshot: snap}})
-}
-
-func sendPurge(stream snapshotv1.Edge_SyncClient, p *snapshotv1.Purge) error {
-	log.WithFields(log.Fields{"id": p.Id, "domain": p.Hostname, "urls": len(p.Urls)}).Info("Sending purge")
-	return stream.Send(&snapshotv1.Update{Update: &snapshotv1.Update_Purge{Purge: p}})
+func (a *Agent) report(st *snapshotv1.Status) *snapshotv1.AgentReport {
+	return &snapshotv1.AgentReport{
+		Node:           a.node,
+		AppliedVersion: st.AppliedVersion,
+		Ready:          st.Ready,
+		Error:          st.Error,
+	}
 }

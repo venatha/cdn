@@ -1,20 +1,32 @@
 package config
 
 import (
+	"os"
+
 	libconfig "github.com/m247europe/go-core-libs/config"
 )
 
 type Config struct {
 	libconfig.Base `json:",inline"`
 
-	Edge  Edge  `json:"edge"`
-	Agent Agent `json:"agent"`
-	Api   Api   `json:"api"`
+	Edge        Edge        `json:"edge"`
+	Agent       Agent       `json:"agent"`
+	Api         Api         `json:"api"`
+	Distributor Distributor `json:"distributor"`
 }
 
 type Api struct {
 	EncryptionKey string   `json:"encryption_key"`
 	Database      Database `json:"database"`
+}
+
+type Distributor struct {
+	GrpcAddr        string   `json:"grpc_addr"`
+	AdminAddr       string   `json:"admin_addr"`
+	EncryptionKey   string   `json:"encryption_key"`
+	DefaultCertFile string   `json:"default_cert_file"`
+	DefaultKeyFile  string   `json:"default_key_file"`
+	Database        Database `json:"database"`
 }
 
 type Database struct {
@@ -36,8 +48,10 @@ type Edge struct {
 }
 
 type Agent struct {
-	SocketPath    string   `json:"socket_path"`
-	EtcdEndpoints []string `json:"etcd_endpoints"`
+	SocketPath      string `json:"socket_path"`
+	DistributorAddr string `json:"distributor_addr"`
+	Token           string `json:"token"`
+	NodeName        string `json:"node_name"`
 }
 
 type Cache struct {
@@ -81,8 +95,15 @@ func (c *Config) ApplyDefaults() {
 	if c.Agent.SocketPath == "" {
 		c.Agent.SocketPath = "/run/cdn/agent.sock"
 	}
-	if len(c.Agent.EtcdEndpoints) == 0 {
-		c.Agent.EtcdEndpoints = []string{"localhost:2379"}
+	if c.Agent.NodeName == "" {
+		c.Agent.NodeName, _ = os.Hostname()
+	}
+
+	if c.Distributor.GrpcAddr == "" {
+		c.Distributor.GrpcAddr = ":9090"
+	}
+	if c.Distributor.AdminAddr == "" {
+		c.Distributor.AdminAddr = ":9091"
 	}
 }
 

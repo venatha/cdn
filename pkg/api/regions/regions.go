@@ -65,5 +65,6 @@ func regionResponse(r database.Region) cdnStructs.RegionResponse {
 		UnicastV4:   r.UnicastV4,
 		UnicastV6:   r.UnicastV6,
 		IsEnabled:   r.IsEnabled,
+		HasToken:    r.TokenHash != "",
 	}
 }

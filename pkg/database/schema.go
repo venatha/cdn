@@ -1,6 +1,11 @@
 package database
 
-import log "github.com/sirupsen/logrus"
+import (
+	log "github.com/sirupsen/logrus"
+	"github.com/upper/db/v4"
+)
+
+const schemaLock = 7145
 
 func (d *Database) CreateSchema() error {
 	log.WithFields(log.Fields{
@@ -18,6 +23,7 @@ func (d *Database) CreateSchema() error {
 			unicast_v4 VARCHAR(50) NOT NULL DEFAULT '',
 			unicast_v6 VARCHAR(50) NOT NULL DEFAULT '',
 			is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+			token_hash VARCHAR(64) NOT NULL DEFAULT '',
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`, `
 		CREATE TABLE IF NOT EXISTS zones (
@@ -80,13 +86,60 @@ func (d *Database) CreateSchema() error {
 			id BIGSERIAL PRIMARY KEY,
 			payload BYTEA NOT NULL,
 			created_at TIMESTAMP NOT NULL DEFAULT NOW()
-		)`,
+		)`, `
+		CREATE TABLE IF NOT EXISTS config_versions (
+			version BIGINT PRIMARY KEY,
+			delta BYTEA NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`, `
+		CREATE TABLE IF NOT EXISTS config_snapshot (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			version BIGINT NOT NULL,
+			snapshot BYTEA NOT NULL,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`, `
+		CREATE TABLE IF NOT EXISTS nodes (
+			region_id UUID NOT NULL REFERENCES regions (id) ON DELETE CASCADE,
+			name VARCHAR(250) NOT NULL,
+			applied_version BIGINT NOT NULL DEFAULT 0,
+			is_ready BOOLEAN NOT NULL DEFAULT FALSE,
+			error TEXT NOT NULL DEFAULT '',
+			first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			PRIMARY KEY (region_id, name)
+		)`, `
+		CREATE TABLE IF NOT EXISTS config_changes (
+			id INTEGER PRIMARY KEY CHECK (id = 1),
+			counter BIGINT NOT NULL
+		)`, `
+		INSERT INTO config_changes (id, counter) VALUES (1, 0) ON CONFLICT DO NOTHING`, `
+		CREATE OR REPLACE FUNCTION config_changed() RETURNS trigger AS $$
+		BEGIN
+			UPDATE config_changes SET counter = counter + 1 WHERE id = 1;
+			RETURN NULL;
+		END
+		$$ LANGUAGE plpgsql`, `
+		CREATE OR REPLACE TRIGGER domains_config_changed AFTER INSERT OR UPDATE OR DELETE ON domains
+		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
+		CREATE OR REPLACE TRIGGER domain_regions_config_changed AFTER INSERT OR UPDATE OR DELETE ON domain_regions
+		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
+		CREATE OR REPLACE TRIGGER certificates_config_changed AFTER INSERT OR UPDATE OR DELETE ON certificates
+		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
+		CREATE OR REPLACE TRIGGER regions_config_changed AFTER INSERT OR UPDATE OR DELETE ON regions
+		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
+		CREATE OR REPLACE TRIGGER zones_config_changed AFTER UPDATE OF status ON zones
+		FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION config_changed()`,
 	}
 
-	for _, table := range tables {
-		if _, err := d.session.SQL().Exec(table); err != nil {
+	return d.session.Tx(func(sess db.Session) error {
+		if _, err := sess.SQL().Exec(`SELECT pg_advisory_xact_lock(?)`, schemaLock); err != nil {
 			return err
 		}
-	}
-	return nil
+		for _, table := range tables {
+			if _, err := sess.SQL().Exec(table); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

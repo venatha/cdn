@@ -42,4 +42,5 @@ func (a *Api) Register(mw Middleware) {
 	base.POST("", mw.StaffOnly(), a.RegionCreate)
 	base.PUT("/:id", mw.StaffOnly(), a.RegionUpdate)
 	base.DELETE("/:id", mw.StaffOnly(), a.RegionDelete)
+	base.POST("/:id/token", mw.StaffOnly(), a.RegionTokenRotate)
 }

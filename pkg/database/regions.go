@@ -33,6 +33,18 @@ func (d *Database) GetRegionByCode(code string) (*Region, error) {
 	return d.findRegion(db.Cond{"code": code})
 }
 
+func (d *Database) GetRegionByTokenHash(hash string) (*Region, error) {
+	if hash == "" {
+		return nil, ErrNotFound
+	}
+	return d.findRegion(db.Cond{"token_hash": hash})
+}
+
+func (d *Database) SetRegionTokenHash(id string, hash string) error {
+	_, err := d.session.SQL().Update("regions").Set("token_hash", hash).Where("id = ?", id).Exec()
+	return err
+}
+
 func (d *Database) findRegion(cond db.Cond) (*Region, error) {
 	var region Region
 	err := d.Regions().Find(cond).One(&region)

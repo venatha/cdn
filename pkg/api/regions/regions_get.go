@@ -44,6 +44,7 @@ func (a *Api) RegionsGet(c *gin.Context) {
 		if !isStaff {
 			r.UnicastV4 = ""
 			r.UnicastV6 = ""
+			r.HasToken = false
 		}
 		response.Results = append(response.Results, r)
 	}

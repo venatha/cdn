@@ -757,6 +757,74 @@ func (x *Status) GetError() string {
 	return ""
 }
 
+type AgentReport struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Node           string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
+	AppliedVersion uint64                 `protobuf:"varint,2,opt,name=applied_version,json=appliedVersion,proto3" json:"applied_version,omitempty"`
+	Ready          bool                   `protobuf:"varint,3,opt,name=ready,proto3" json:"ready,omitempty"`
+	Error          string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *AgentReport) Reset() {
+	*x = AgentReport{}
+	mi := &file_snapshot_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentReport) ProtoMessage() {}
+
+func (x *AgentReport) ProtoReflect() protoreflect.Message {
+	mi := &file_snapshot_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentReport.ProtoReflect.Descriptor instead.
+func (*AgentReport) Descriptor() ([]byte, []int) {
+	return file_snapshot_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *AgentReport) GetNode() string {
+	if x != nil {
+		return x.Node
+	}
+	return ""
+}
+
+func (x *AgentReport) GetAppliedVersion() uint64 {
+	if x != nil {
+		return x.AppliedVersion
+	}
+	return 0
+}
+
+func (x *AgentReport) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *AgentReport) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_snapshot_proto protoreflect.FileDescriptor
 
 const file_snapshot_proto_rawDesc = "" +
@@ -823,9 +891,16 @@ const file_snapshot_proto_rawDesc = "" +
 	"\x06Status\x12'\n" +
 	"\x0fapplied_version\x18\x01 \x01(\x04R\x0eappliedVersion\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error2D\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"v\n" +
+	"\vAgentReport\x12\x12\n" +
+	"\x04node\x18\x01 \x01(\tR\x04node\x12'\n" +
+	"\x0fapplied_version\x18\x02 \x01(\x04R\x0eappliedVersion\x12\x14\n" +
+	"\x05ready\x18\x03 \x01(\bR\x05ready\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error2D\n" +
 	"\x04Edge\x12<\n" +
-	"\x04Sync\x12\x17.cdn.snapshot.v1.Update\x1a\x17.cdn.snapshot.v1.Status(\x010\x01B(Z&cdn/pkg/snapshot/snapshotv1;snapshotv1b\x06proto3"
+	"\x04Sync\x12\x17.cdn.snapshot.v1.Update\x1a\x17.cdn.snapshot.v1.Status(\x010\x012U\n" +
+	"\vDistributor\x12F\n" +
+	"\tSubscribe\x12\x1c.cdn.snapshot.v1.AgentReport\x1a\x17.cdn.snapshot.v1.Update(\x010\x01B(Z&cdn/pkg/snapshot/snapshotv1;snapshotv1b\x06proto3"
 
 var (
 	file_snapshot_proto_rawDescOnce sync.Once
@@ -839,7 +914,7 @@ func file_snapshot_proto_rawDescGZIP() []byte {
 	return file_snapshot_proto_rawDescData
 }
 
-var file_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_snapshot_proto_goTypes = []any{
 	(*Update)(nil),                // 0: cdn.snapshot.v1.Update
 	(*Snapshot)(nil),              // 1: cdn.snapshot.v1.Snapshot
@@ -851,8 +926,9 @@ var file_snapshot_proto_goTypes = []any{
 	(*Certificate)(nil),           // 7: cdn.snapshot.v1.Certificate
 	(*Purge)(nil),                 // 8: cdn.snapshot.v1.Purge
 	(*Status)(nil),                // 9: cdn.snapshot.v1.Status
-	(*structpb.Struct)(nil),       // 10: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 11: google.protobuf.Timestamp
+	(*AgentReport)(nil),           // 10: cdn.snapshot.v1.AgentReport
+	(*structpb.Struct)(nil),       // 11: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
 }
 var file_snapshot_proto_depIdxs = []int32{
 	1,  // 0: cdn.snapshot.v1.Update.snapshot:type_name -> cdn.snapshot.v1.Snapshot
@@ -865,12 +941,14 @@ var file_snapshot_proto_depIdxs = []int32{
 	4,  // 7: cdn.snapshot.v1.Domain.origin:type_name -> cdn.snapshot.v1.Origin
 	5,  // 8: cdn.snapshot.v1.Domain.cache:type_name -> cdn.snapshot.v1.Cache
 	6,  // 9: cdn.snapshot.v1.Domain.rules:type_name -> cdn.snapshot.v1.Rule
-	10, // 10: cdn.snapshot.v1.Rule.config:type_name -> google.protobuf.Struct
-	11, // 11: cdn.snapshot.v1.Purge.at:type_name -> google.protobuf.Timestamp
+	11, // 10: cdn.snapshot.v1.Rule.config:type_name -> google.protobuf.Struct
+	12, // 11: cdn.snapshot.v1.Purge.at:type_name -> google.protobuf.Timestamp
 	0,  // 12: cdn.snapshot.v1.Edge.Sync:input_type -> cdn.snapshot.v1.Update
-	9,  // 13: cdn.snapshot.v1.Edge.Sync:output_type -> cdn.snapshot.v1.Status
-	13, // [13:14] is the sub-list for method output_type
-	12, // [12:13] is the sub-list for method input_type
+	10, // 13: cdn.snapshot.v1.Distributor.Subscribe:input_type -> cdn.snapshot.v1.AgentReport
+	9,  // 14: cdn.snapshot.v1.Edge.Sync:output_type -> cdn.snapshot.v1.Status
+	0,  // 15: cdn.snapshot.v1.Distributor.Subscribe:output_type -> cdn.snapshot.v1.Update
+	14, // [14:16] is the sub-list for method output_type
+	12, // [12:14] is the sub-list for method input_type
 	12, // [12:12] is the sub-list for extension type_name
 	12, // [12:12] is the sub-list for extension extendee
 	0,  // [0:12] is the sub-list for field type_name
@@ -893,9 +971,9 @@ func file_snapshot_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_snapshot_proto_rawDesc), len(file_snapshot_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   11,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_snapshot_proto_goTypes,
 		DependencyIndexes: file_snapshot_proto_depIdxs,

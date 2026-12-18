@@ -113,3 +113,99 @@ var Edge_ServiceDesc = grpc.ServiceDesc{
 	},
 	Metadata: "snapshot.proto",
 }
+
+const (
+	Distributor_Subscribe_FullMethodName = "/cdn.snapshot.v1.Distributor/Subscribe"
+)
+
+// DistributorClient is the client API for Distributor service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type DistributorClient interface {
+	Subscribe(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AgentReport, Update], error)
+}
+
+type distributorClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewDistributorClient(cc grpc.ClientConnInterface) DistributorClient {
+	return &distributorClient{cc}
+}
+
+func (c *distributorClient) Subscribe(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[AgentReport, Update], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &Distributor_ServiceDesc.Streams[0], Distributor_Subscribe_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[AgentReport, Update]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Distributor_SubscribeClient = grpc.BidiStreamingClient[AgentReport, Update]
+
+// DistributorServer is the server API for Distributor service.
+// All implementations must embed UnimplementedDistributorServer
+// for forward compatibility.
+type DistributorServer interface {
+	Subscribe(grpc.BidiStreamingServer[AgentReport, Update]) error
+	mustEmbedUnimplementedDistributorServer()
+}
+
+// UnimplementedDistributorServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedDistributorServer struct{}
+
+func (UnimplementedDistributorServer) Subscribe(grpc.BidiStreamingServer[AgentReport, Update]) error {
+	return status.Errorf(codes.Unimplemented, "method Subscribe not implemented")
+}
+func (UnimplementedDistributorServer) mustEmbedUnimplementedDistributorServer() {}
+func (UnimplementedDistributorServer) testEmbeddedByValue()                     {}
+
+// UnsafeDistributorServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to DistributorServer will
+// result in compilation errors.
+type UnsafeDistributorServer interface {
+	mustEmbedUnimplementedDistributorServer()
+}
+
+func RegisterDistributorServer(s grpc.ServiceRegistrar, srv DistributorServer) {
+	// If the following call pancis, it indicates UnimplementedDistributorServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&Distributor_ServiceDesc, srv)
+}
+
+func _Distributor_Subscribe_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(DistributorServer).Subscribe(&grpc.GenericServerStream[AgentReport, Update]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type Distributor_SubscribeServer = grpc.BidiStreamingServer[AgentReport, Update]
+
+// Distributor_ServiceDesc is the grpc.ServiceDesc for Distributor service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var Distributor_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "cdn.snapshot.v1.Distributor",
+	HandlerType: (*DistributorServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "Subscribe",
+			Handler:       _Distributor_Subscribe_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
+	Metadata: "snapshot.proto",
+}

@@ -11,6 +11,10 @@ service Edge {
   rpc Sync(stream Update) returns (stream Status);
 }
 
+service Distributor {
+  rpc Subscribe(stream AgentReport) returns (stream Update);
+}
+
 message Update {
   oneof update {
     Snapshot snapshot = 1;
@@ -83,4 +87,11 @@ message Status {
   uint64 applied_version = 1;
   bool ready = 2;
   string error = 3;
+}
+
+message AgentReport {
+  string node = 1;
+  uint64 applied_version = 2;
+  bool ready = 3;
+  string error = 4;
 }

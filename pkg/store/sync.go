@@ -30,7 +30,7 @@ func (s *Store) serve() {
 		log.WithFields(log.Fields{"path": s.socketPath}).WithError(err).Fatal("Failed to listen on agent socket")
 	}
 
-	srv := grpc.NewServer()
+	srv := grpc.NewServer(grpc.MaxRecvMsgSize(snapshotv1.MaxMessageBytes))
 	snapshotv1.RegisterEdgeServer(srv, s)
 
 	log.WithFields(log.Fields{"path": s.socketPath}).Info("Agent socket listening")

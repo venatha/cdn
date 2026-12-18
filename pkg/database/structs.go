@@ -15,6 +15,7 @@ type Region struct {
 	UnicastV4   string    `db:"unicast_v4"`
 	UnicastV6   string    `db:"unicast_v6"`
 	IsEnabled   bool      `db:"is_enabled"`
+	TokenHash   string    `db:"token_hash,omitempty"`
 	CreatedAt   time.Time `db:"created_at,omitempty"`
 }
 
@@ -80,6 +81,16 @@ type Purge struct {
 	Status      string                 `db:"status"`
 	CreatedBy   string                 `db:"created_by"`
 	CreatedAt   time.Time              `db:"created_at,omitempty"`
+}
+
+type Node struct {
+	RegionId       string    `db:"region_id"`
+	Name           string    `db:"name"`
+	AppliedVersion uint64    `db:"applied_version"`
+	IsReady        bool      `db:"is_ready"`
+	Error          string    `db:"error"`
+	FirstSeenAt    time.Time `db:"first_seen_at,omitempty"`
+	LastSeenAt     time.Time `db:"last_seen_at,omitempty"`
 }
 
 type AuditOutbox struct {
