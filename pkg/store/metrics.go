@@ -28,7 +28,7 @@ var (
 
 	metricPurges = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_purges_total",
-		Help: "Purges received from the agent. result is applied or unknown_domain.",
+		Help: "Purges received from the agent. result is applied, unknown_domain, duplicate or reset.",
 	}, []string{"result"})
 
 	metricOriginDuration = promauto.NewHistogram(prometheus.HistogramOpts{

@@ -59,7 +59,8 @@ func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 		switch v := u.Update.(type) {
 		case *snapshotv1.Update_Purge:
 			s.applyPurge(v.Purge)
-			continue
+		case *snapshotv1.Update_PurgeReset:
+			s.resetPurges(v.PurgeReset)
 		case *snapshotv1.Update_Snapshot:
 			applyErr = s.applySnapshot(v.Snapshot)
 		case *snapshotv1.Update_Delta:
@@ -76,7 +77,7 @@ func (s *Store) status(err error) *snapshotv1.Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	st := &snapshotv1.Status{AppliedVersion: s.version, Ready: ready.Load()}
+	st := &snapshotv1.Status{AppliedVersion: s.version, AppliedPurge: s.appliedPurge, Ready: ready.Load()}
 	if err != nil {
 		st.Error = err.Error()
 	}
@@ -199,22 +200,44 @@ func (s *Store) reject(version uint64, kind string, err error) error {
 	return err
 }
 
+// applyPurge applies purges in seq order; replays of ones already applied are skipped.
 func (s *Store) applyPurge(p *snapshotv1.Purge) {
-	site, ok := GetRuntime().Domains[p.Hostname]
-	if !ok {
-		log.WithFields(log.Fields{"id": p.Id, "domain": p.Hostname}).Error("Purge for unknown domain")
-		metricPurges.WithLabelValues("unknown_domain").Inc()
+	if p.Seq <= s.purgeSeq() {
+		metricPurges.WithLabelValues("duplicate").Inc()
 		return
 	}
 
-	at := time.Now()
-	if p.At != nil {
-		at = p.At.AsTime()
+	site, ok := GetRuntime().Domains[p.Hostname]
+	if ok {
+		at := time.Now()
+		if p.At != nil {
+			at = p.At.AsTime()
+		}
+		if s.OnPurge != nil {
+			s.OnPurge(site, Purge{Domain: p.Hostname, Urls: p.Urls, At: at, Soft: p.Soft})
+		}
+		metricPurges.WithLabelValues("applied").Inc()
+	} else {
+		log.WithFields(log.Fields{"id": p.Id, "domain": p.Hostname}).Warn("Purge for unknown domain")
+		metricPurges.WithLabelValues("unknown_domain").Inc()
 	}
-	if s.OnPurge != nil {
-		s.OnPurge(site, Purge{Domain: p.Hostname, Urls: p.Urls, At: at, Soft: p.Soft})
+	s.savePurge(p.Seq)
+}
+
+// resetPurges drops the whole cache because purges were missed, then continues from r.Seq.
+func (s *Store) resetPurges(r *snapshotv1.PurgeReset) {
+	if s.OnWipe != nil {
+		s.OnWipe()
 	}
-	metricPurges.WithLabelValues("applied").Inc()
+	s.savePurge(r.Seq)
+	metricPurges.WithLabelValues("reset").Inc()
+	log.WithFields(log.Fields{"seq": r.Seq}).Warn("Purges missed, cache wiped")
+}
+
+func (s *Store) purgeSeq() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.appliedPurge
 }
 
 func domainConfig(d *snapshotv1.Domain) DomainConfig {

@@ -118,6 +118,8 @@ func (a *Agent) sync() error {
 				log.WithFields(log.Fields{"version": snap.Version, "domains": len(snap.Domains)}).Info("Received snapshot")
 			} else if delta := update.GetDelta(); delta != nil {
 				log.WithFields(log.Fields{"from_version": delta.FromVersion, "version": delta.Version}).Info("Received delta")
+			} else if reset := update.GetPurgeReset(); reset != nil {
+				log.WithFields(log.Fields{"seq": reset.Seq}).Warn("Received purge reset")
 			}
 			if err := edge.Send(update); err != nil {
 				errc <- err
@@ -146,12 +148,13 @@ func (a *Agent) sync() error {
 		select {
 		case err := <-errc:
 			return err
-		case status = <-statuses:
-			if status.Error != "" {
-				log.WithFields(log.Fields{"applied_version": status.AppliedVersion}).WithError(errors.New(status.Error)).Error("Edge rejected config")
-			} else {
-				log.WithFields(log.Fields{"applied_version": status.AppliedVersion}).Info("Edge applied config")
+		case st := <-statuses:
+			if st.Error != "" {
+				log.WithFields(log.Fields{"applied_version": st.AppliedVersion}).WithError(errors.New(st.Error)).Error("Edge rejected config")
+			} else if st.AppliedVersion != status.AppliedVersion {
+				log.WithFields(log.Fields{"applied_version": st.AppliedVersion}).Info("Edge applied config")
 			}
+			status = st
 			if err := dist.Send(a.report(status)); err != nil {
 				return err
 			}
@@ -167,6 +170,7 @@ func (a *Agent) report(st *snapshotv1.Status) *snapshotv1.AgentReport {
 	return &snapshotv1.AgentReport{
 		Node:           a.node,
 		AppliedVersion: st.AppliedVersion,
+		AppliedPurge:   st.AppliedPurge,
 		Ready:          st.Ready,
 		Error:          st.Error,
 	}

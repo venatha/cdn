@@ -13,6 +13,7 @@ type ConfigData struct {
 	Domains      []Domain
 	RegionCodes  map[string][]string
 	Certificates []Certificate
+	PurgeAllIds  []string
 }
 
 type ConfigVersion struct {
@@ -71,7 +72,19 @@ func (d *Database) LoadConfig() (*ConfigData, error) {
 			return err
 		}
 
-		return sess.Collection("certificates").Find().All(&data.Certificates)
+		if err := sess.Collection("certificates").Find().All(&data.Certificates); err != nil {
+			return err
+		}
+
+		// Purge-alls whose generation bump is in this read, so the version built from it carries them.
+		var purges []Purge
+		if err := sess.Collection("purges").Find(db.Cond{"is_all": true, "config_version IS": nil}).Select("id").All(&purges); err != nil {
+			return err
+		}
+		for _, p := range purges {
+			data.PurgeAllIds = append(data.PurgeAllIds, p.Id)
+		}
+		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	return data, err
 }

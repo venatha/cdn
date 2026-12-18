@@ -51,6 +51,7 @@ func (d *Distributor) compile() error {
 
 	delta := diff(d.domains, domains, d.certs, certs)
 	if empty(delta) {
+		d.setPurgeAllVersion(data.PurgeAllIds)
 		metricCompileDuration.Observe(time.Since(start).Seconds())
 		return nil
 	}
@@ -65,6 +66,7 @@ func (d *Distributor) compile() error {
 	d.certs = certs
 	d.addHistoryLocked(delta)
 	d.wakeLocked()
+	d.setPurgeAllVersion(data.PurgeAllIds)
 
 	metricCompileDuration.Observe(time.Since(start).Seconds())
 	metricVersion.Set(float64(d.version))
@@ -79,6 +81,16 @@ func (d *Distributor) compile() error {
 		"duration_ms":           time.Since(start).Milliseconds(),
 	}).Info("Config version created")
 	return nil
+}
+
+// setPurgeAllVersion records the version carrying these purge-alls. If it fails, a later compile records a later version.
+func (d *Distributor) setPurgeAllVersion(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if err := d.db.SetPurgeAllVersion(ids, d.version); err != nil {
+		log.WithFields(log.Fields{"version": d.version}).WithError(err).Error("Failed to record purge-all version")
+	}
 }
 
 // loadDefaultCert reads the platform certificate files, keeping the previous one if they are unreadable.

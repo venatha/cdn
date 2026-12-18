@@ -26,15 +26,18 @@ var (
 type Store struct {
 	socketPath string
 	statePath  string
+	purgePath  string
 	keys       []*fernet.Key
 
-	mu      sync.Mutex
-	version uint64
-	domains map[string]*snapshotv1.Domain
-	certs   map[string]*snapshotv1.Certificate
-	dirty   bool
+	mu           sync.Mutex
+	version      uint64
+	appliedPurge uint64
+	domains      map[string]*snapshotv1.Domain
+	certs        map[string]*snapshotv1.Certificate
+	dirty        bool
 
 	OnPurge func(site *Site, p Purge)
+	OnWipe  func()
 
 	snapshotv1.UnimplementedEdgeServer
 }
@@ -42,6 +45,7 @@ type Store struct {
 func NewStore(cfg config.Edge) *Store {
 	s := &Store{
 		socketPath: cfg.SocketPath,
+		purgePath:  filepath.Join(cfg.StateDir, "purge"),
 		domains:    map[string]*snapshotv1.Domain{},
 		certs:      map[string]*snapshotv1.Certificate{},
 	}
@@ -60,6 +64,7 @@ func NewStore(cfg config.Edge) *Store {
 }
 
 func (s *Store) Start() {
+	s.loadPurge()
 	s.loadState()
 	go s.saveLoop()
 	go s.serve()

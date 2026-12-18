@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/fernet/fernet-go"
@@ -100,11 +102,42 @@ func writeState(path string, snap *snapshotv1.Snapshot) error {
 	if err != nil {
 		return err
 	}
+	return writeFile(path, data)
+}
+
+func (s *Store) loadPurge() {
+	data, err := os.ReadFile(s.purgePath)
+	if errors.Is(err, os.ErrNotExist) {
+		log.WithFields(log.Fields{"path": s.purgePath}).Info("No applied purge recorded")
+		return
+	}
+	if err == nil {
+		s.appliedPurge, err = strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	}
+	if err != nil {
+		log.WithFields(log.Fields{"path": s.purgePath}).WithError(err).Error("Failed to read applied purge")
+		return
+	}
+	log.WithFields(log.Fields{"path": s.purgePath, "seq": s.appliedPurge}).Info("Loaded applied purge")
+}
+
+// savePurge records seq as applied. If writing fails the edge restarts from an older seq and purges are replayed.
+func (s *Store) savePurge(seq uint64) {
+	s.mu.Lock()
+	s.appliedPurge = seq
+	s.mu.Unlock()
+
+	if err := writeFile(s.purgePath, []byte(strconv.FormatUint(seq, 10))); err != nil {
+		log.WithFields(log.Fields{"path": s.purgePath, "seq": seq}).WithError(err).Error("Failed to write applied purge")
+	}
+}
+
+func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 
-	f, err := os.CreateTemp(filepath.Dir(path), "snapshot-*")
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}

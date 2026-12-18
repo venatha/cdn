@@ -12,14 +12,15 @@ func (d *Database) Nodes() db.Store {
 
 func (d *Database) SaveNode(node Node) error {
 	_, err := d.session.SQL().Exec(`
-		INSERT INTO nodes (region_id, name, applied_version, is_ready, error, first_seen_at, last_seen_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO nodes (region_id, name, applied_version, applied_purge, is_ready, error, first_seen_at, last_seen_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (region_id, name) DO UPDATE SET
 			applied_version = EXCLUDED.applied_version,
+			applied_purge = EXCLUDED.applied_purge,
 			is_ready = EXCLUDED.is_ready,
 			error = EXCLUDED.error,
 			last_seen_at = EXCLUDED.last_seen_at`,
-		node.RegionId, node.Name, node.AppliedVersion, node.IsReady, node.Error, time.Now(), time.Now())
+		node.RegionId, node.Name, node.AppliedVersion, node.AppliedPurge, node.IsReady, node.Error, time.Now(), time.Now())
 	return err
 }
 

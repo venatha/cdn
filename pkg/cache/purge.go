@@ -114,3 +114,38 @@ func (c *Cache) clearPass(keys []string) {
 		delete(c.pass, key)
 	}
 }
+
+// Wipe removes everything cached so far and stops in-progress fills from being stored.
+func (c *Cache) Wipe() {
+	before := time.Now()
+
+	c.fillMu.Lock()
+	for fillKey, f := range c.fills {
+		if f.started.Before(before) {
+			f.purged.Store(true)
+			delete(c.fills, fillKey)
+		}
+	}
+	clear(c.pass)
+	c.fillMu.Unlock()
+
+	c.mu.Lock()
+	var stale []*entry
+	for _, e := range c.entries {
+		if e.variants == nil && e.storedAt.Before(before) {
+			stale = append(stale, e)
+		}
+	}
+	var files []string
+	for _, e := range stale {
+		if c.entries[e.key] == e {
+			files = append(files, c.removeLocked(e)...)
+		}
+	}
+	c.updateGaugesLocked()
+	c.mu.Unlock()
+
+	removeFiles(files...)
+	metricCachePurged.Add(float64(len(stale)))
+	log.WithFields(log.Fields{"objects": len(stale)}).Info("Cache wiped")
+}

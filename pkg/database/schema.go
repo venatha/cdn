@@ -73,14 +73,17 @@ func (d *Database) CreateSchema() error {
 		)`, `
 		CREATE TABLE IF NOT EXISTS purges (
 			id UUID PRIMARY KEY,
+			seq BIGSERIAL UNIQUE,
 			domain_id UUID NOT NULL REFERENCES domains (id) ON DELETE CASCADE,
 			account_name VARCHAR(250) NOT NULL,
 			urls TEXT[] NOT NULL DEFAULT '{}',
 			is_soft BOOLEAN NOT NULL DEFAULT FALSE,
 			is_all BOOLEAN NOT NULL DEFAULT FALSE,
+			config_version BIGINT,
 			status VARCHAR(50) NOT NULL,
 			created_by VARCHAR(250) NOT NULL,
-			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+			done_at TIMESTAMPTZ
 		)`, `
 		CREATE TABLE IF NOT EXISTS audit_outbox (
 			id BIGSERIAL PRIMARY KEY,
@@ -102,6 +105,7 @@ func (d *Database) CreateSchema() error {
 			region_id UUID NOT NULL REFERENCES regions (id) ON DELETE CASCADE,
 			name VARCHAR(250) NOT NULL,
 			applied_version BIGINT NOT NULL DEFAULT 0,
+			applied_purge BIGINT NOT NULL DEFAULT 0,
 			is_ready BOOLEAN NOT NULL DEFAULT FALSE,
 			error TEXT NOT NULL DEFAULT '',
 			first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

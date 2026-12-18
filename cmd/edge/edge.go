@@ -63,6 +63,7 @@ func main() {
 
 	edgeStore := store.NewStore(cfg.Edge)
 	edgeStore.OnPurge = cacheStore.Purge
+	edgeStore.OnWipe = cacheStore.Wipe
 	edgeStore.Start()
 
 	http.HandleFunc("/", handler)

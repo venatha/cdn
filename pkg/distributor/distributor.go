@@ -39,7 +39,8 @@ type Distributor struct {
 	defaultCert     *snapshotv1.Certificate
 	subscribers     map[*subscriber]struct{}
 
-	ready atomic.Bool
+	purgeSeq atomic.Uint64
+	ready    atomic.Bool
 	snapshotv1.UnimplementedDistributorServer
 }
 
@@ -85,6 +86,12 @@ func (d *Distributor) Run() {
 	if err := d.compile(); err != nil {
 		log.WithError(err).Error("Failed to compile config")
 	}
+	_, latest, err := d.db.PurgeBounds()
+	if err != nil {
+		log.WithError(err).Fatal("Failed to load purges")
+	}
+	d.purgeSeq.Store(latest)
+	go d.watchPurges()
 	go d.serve()
 	d.ready.Store(true)
 	d.watch()

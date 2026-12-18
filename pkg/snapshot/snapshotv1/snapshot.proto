@@ -20,6 +20,7 @@ message Update {
     Snapshot snapshot = 1;
     Delta delta = 2;
     Purge purge = 3;
+    PurgeReset purge_reset = 4;
   }
 }
 
@@ -81,12 +82,19 @@ message Purge {
   repeated string urls = 3;
   google.protobuf.Timestamp at = 4;
   bool soft = 5;
+  uint64 seq = 6;
+}
+
+// PurgeReset tells an edge that missed purges to drop everything it has cached and continue from seq.
+message PurgeReset {
+  uint64 seq = 1;
 }
 
 message Status {
   uint64 applied_version = 1;
   bool ready = 2;
   string error = 3;
+  uint64 applied_purge = 4;
 }
 
 message AgentReport {
@@ -94,4 +102,5 @@ message AgentReport {
   uint64 applied_version = 2;
   bool ready = 3;
   string error = 4;
+  uint64 applied_purge = 5;
 }

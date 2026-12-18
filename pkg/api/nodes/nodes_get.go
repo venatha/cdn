@@ -53,6 +53,7 @@ func (a *Api) NodesGet(c *gin.Context) {
 			RegionId:       n.RegionId,
 			Name:           n.Name,
 			AppliedVersion: n.AppliedVersion,
+			AppliedPurge:   n.AppliedPurge,
 			IsReady:        n.IsReady,
 			Error:          n.Error,
 			FirstSeenAt:    n.FirstSeenAt,

@@ -102,5 +102,6 @@ func purgeResponse(p database.Purge) cdnStructs.PurgeResponse {
 		Status:    p.Status,
 		CreatedBy: p.CreatedBy,
 		CreatedAt: p.CreatedAt,
+		DoneAt:    p.DoneAt,
 	}
 }

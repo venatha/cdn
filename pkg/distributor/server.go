@@ -21,8 +21,9 @@ import (
 )
 
 type subscriber struct {
-	wake chan struct{}
-	sent atomic.Uint64
+	wake      chan struct{}
+	sent      atomic.Uint64
+	purgeSent uint64
 }
 
 type regionKey struct{}
@@ -83,10 +84,23 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 		return err
 	}
 	fields := log.Fields{"region": region.Code, "node": hello.Node}
-	log.WithFields(fields).WithField("applied_version", hello.AppliedVersion).Info("Agent connected")
+	log.WithFields(fields).WithFields(log.Fields{"applied_version": hello.AppliedVersion, "applied_purge": hello.AppliedPurge}).Info("Agent connected")
 	d.report(region, hello)
 
-	sub := &subscriber{wake: make(chan struct{}, 1)}
+	purgeStart, reset, err := d.purgeStart(hello.AppliedPurge)
+	if err != nil {
+		log.WithFields(fields).WithError(err).Error("Failed to read purges")
+		return status.Error(codes.Unavailable, "failed to read purges")
+	}
+	if reset {
+		if err := stream.Send(&snapshotv1.Update{Update: &snapshotv1.Update_PurgeReset{PurgeReset: &snapshotv1.PurgeReset{Seq: purgeStart}}}); err != nil {
+			return err
+		}
+		metricUpdatesSent.WithLabelValues("purge_reset").Inc()
+		log.WithFields(fields).WithFields(log.Fields{"applied_purge": hello.AppliedPurge, "seq": purgeStart}).Warn("Sent purge reset")
+	}
+
+	sub := &subscriber{wake: make(chan struct{}, 1), purgeSent: purgeStart}
 	sub.sent.Store(hello.AppliedVersion)
 	sub.wake <- struct{}{}
 	d.mu.Lock()
@@ -124,20 +138,21 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 		case <-stream.Context().Done():
 			return stream.Context().Err()
 		case <-sub.wake:
-			update := d.updateFor(sub.sent.Load())
-			if update == nil {
-				continue
+			if update := d.updateFor(sub.sent.Load()); update != nil {
+				kind, version := "delta", update.GetDelta().GetVersion()
+				if snap := update.GetSnapshot(); snap != nil {
+					kind, version = "snapshot", snap.Version
+				}
+				if err := stream.Send(update); err != nil {
+					return err
+				}
+				sub.sent.Store(version)
+				metricUpdatesSent.WithLabelValues(kind).Inc()
+				log.WithFields(fields).WithFields(log.Fields{"kind": kind, "version": version}).Info("Sent config")
 			}
-			kind, version := "delta", update.GetDelta().GetVersion()
-			if snap := update.GetSnapshot(); snap != nil {
-				kind, version = "snapshot", snap.Version
-			}
-			if err := stream.Send(update); err != nil {
+			if err := d.sendPurges(stream, sub, fields); err != nil {
 				return err
 			}
-			sub.sent.Store(version)
-			metricUpdatesSent.WithLabelValues(kind).Inc()
-			log.WithFields(fields).WithFields(log.Fields{"kind": kind, "version": version}).Info("Sent config")
 		}
 	}
 }
@@ -163,6 +178,7 @@ func (d *Distributor) report(region *database.Region, r *snapshotv1.AgentReport)
 		RegionId:       region.Id,
 		Name:           r.Node,
 		AppliedVersion: r.AppliedVersion,
+		AppliedPurge:   r.AppliedPurge,
 		IsReady:        r.Ready,
 		Error:          r.Error,
 	})

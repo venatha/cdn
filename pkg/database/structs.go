@@ -72,21 +72,30 @@ type Certificate struct {
 }
 
 type Purge struct {
-	Id          string                 `db:"id"`
-	DomainId    string                 `db:"domain_id"`
-	AccountName string                 `db:"account_name"`
-	Urls        postgresql.StringArray `db:"urls"`
-	IsSoft      bool                   `db:"is_soft"`
-	IsAll       bool                   `db:"is_all"`
-	Status      string                 `db:"status"`
-	CreatedBy   string                 `db:"created_by"`
-	CreatedAt   time.Time              `db:"created_at,omitempty"`
+	Id            string                 `db:"id"`
+	Seq           uint64                 `db:"seq,omitempty"`
+	DomainId      string                 `db:"domain_id"`
+	AccountName   string                 `db:"account_name"`
+	Urls          postgresql.StringArray `db:"urls"`
+	IsSoft        bool                   `db:"is_soft"`
+	IsAll         bool                   `db:"is_all"`
+	ConfigVersion *uint64                `db:"config_version,omitempty"`
+	Status        string                 `db:"status"`
+	CreatedBy     string                 `db:"created_by"`
+	CreatedAt     time.Time              `db:"created_at,omitempty"`
+	DoneAt        *time.Time             `db:"done_at,omitempty"`
+}
+
+type PurgeWithHostname struct {
+	Purge    `db:",inline"`
+	Hostname string `db:"hostname"`
 }
 
 type Node struct {
 	RegionId       string    `db:"region_id"`
 	Name           string    `db:"name"`
 	AppliedVersion uint64    `db:"applied_version"`
+	AppliedPurge   uint64    `db:"applied_purge"`
 	IsReady        bool      `db:"is_ready"`
 	Error          string    `db:"error"`
 	FirstSeenAt    time.Time `db:"first_seen_at,omitempty"`
