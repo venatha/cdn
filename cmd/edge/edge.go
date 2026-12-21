@@ -5,6 +5,7 @@ import (
 	"cdn/pkg/config"
 	"cdn/pkg/filters"
 	"cdn/pkg/peer"
+	"cdn/pkg/pullzone"
 	"cdn/pkg/ring"
 	"cdn/pkg/store"
 	"context"
@@ -30,7 +31,7 @@ const (
 
 var (
 	edgeCache *cache.Stage
-	edgePop   string
+	edgeZones *pullzone.Client
 )
 
 func getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -46,18 +47,22 @@ func main() {
 		log.WithError(err).Fatal("Failed to load config")
 	}
 
-	edgePop = cfg.Edge.Pop
 	cacheStore := cache.New(cfg.Edge.Cache)
 	edgeStore := store.NewStore(cfg.Edge)
+	edgeZones, err = pullzone.NewClient(edgeStore.Mesh, cfg.Edge.MeshAddr)
+	if err != nil {
+		log.WithError(err).Fatal("Invalid mesh_addr")
+	}
+	edgeStore.OnRegions = edgeZones.Update
 
 	var peerServer *http.Server
 	if cfg.Edge.PeerNetwork == "" {
 		log.Warn("No peer_network set, serving every key from this node")
-		edgeCache = cache.NewStage(cacheStore, nil)
+		edgeCache = cache.NewStage(cacheStore, nil, edgeZones)
 	} else {
 		peerRing := ring.New()
 		edgeStore.OnMembers = peerRing.Update
-		edgeCache = cache.NewStage(cacheStore, peer.NewClient(edgeStore.Mesh, peerRing))
+		edgeCache = cache.NewStage(cacheStore, peer.NewClient(edgeStore.Mesh, peerRing), edgeZones)
 
 		peerServer, edgeStore.PeerAddr, err = peer.NewServer(cfg.Edge, edgeStore.Mesh, func(c *filters.Context, site *store.Site) {
 			edgeCache.HandleOwner(c, site, func(c *filters.Context) { site.Proxy.ServeHTTP(c.Writer, c.Request) })
@@ -72,6 +77,16 @@ func main() {
 			}
 		}()
 	}
+
+	meshServer := pullzone.NewServer(cfg.Edge.MeshAddr, edgeStore.Mesh, func(c *filters.Context, site *store.Site) {
+		edgeCache.HandleMesh(c, site, func(c *filters.Context) { site.Proxy.ServeHTTP(c.Writer, c.Request) })
+	})
+	go func() {
+		log.WithFields(log.Fields{"addr": meshServer.Addr}).Info("Mesh listening")
+		if err := meshServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.WithError(err).Fatal("Mesh server failed")
+		}
+	}()
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
@@ -141,7 +156,7 @@ func main() {
 	time.Sleep(withdrawDelay)
 
 	log.WithFields(log.Fields{"timeout": drainTimeout.String()}).Info("Draining connections")
-	servers := []*http.Server{httpServer, httpsServer}
+	servers := []*http.Server{httpServer, httpsServer, meshServer}
 	if peerServer != nil {
 		servers = append(servers, peerServer)
 	}

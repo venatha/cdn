@@ -14,8 +14,7 @@ import (
 )
 
 const (
-	headerClient = "X-Cdn-Client-Addr"
-
+	HeaderClient     = "X-Cdn-Client-Addr"
 	HeaderCache      = "X-Cdn-Cache"
 	HeaderTtl        = "X-Cdn-Ttl"
 	HeaderLength     = "X-Cdn-Length"
@@ -49,7 +48,7 @@ func NewServer(cfg config.Edge, node *mesh.Node, serve func(c *filters.Context, 
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           &Server{serve: serve},
-		TLSConfig:         node.ServerTLS(),
+		TLSConfig:         node.ServerTLS(true),
 		Protocols:         &protocols,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -85,10 +84,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if client := r.Header.Get(headerClient); client != "" {
+	if client := r.Header.Get(HeaderClient); client != "" {
 		r.RemoteAddr = client
 	}
-	r.Header.Del(headerClient)
+	r.Header.Del(HeaderClient)
 
 	c := &filters.Context{
 		Request:   r,

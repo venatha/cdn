@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"os"
 	"slices"
@@ -21,7 +22,10 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-// Speaker announces the anycast prefixes to the PoP routers and keeps a local route for each on this node.
+// noExport keeps the region's unicast host routes inside the PoP routers' AS.
+const noExport = "65535:65281"
+
+// Speaker announces the anycast prefixes and the region's unicast addresses to the PoP routers and keeps a local route for each on this node.
 type Speaker struct {
 	cfg config.Bgp
 	srv *server.BgpServer
@@ -30,8 +34,7 @@ type Speaker struct {
 	started     bool
 	badRouterId string
 	badLogged   bool
-	prefixes    []string
-	communities []string
+	announced   map[string][]string
 	routes      []string
 }
 
@@ -42,37 +45,38 @@ func New(cfg config.Bgp) *Speaker {
 	return &Speaker{cfg: cfg, srv: server.NewBgpServer(server.LoggerOption(logger, level))}
 }
 
-// Apply announces routing's prefixes with its communities when announce is set and withdraws them otherwise.
-// Local routes follow the prefix list whether or not they are announced, so drained connections keep working.
+// Apply announces routing's prefixes and unicast addresses when announce is set and withdraws them otherwise.
+// Local routes follow routing whether or not it is announced, so drained connections keep working.
 func (s *Speaker) Apply(routerId string, routing *snapshotv1.Routing, announce bool, reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	all := routesOf(routing)
 	if routing != nil {
-		s.syncRoutesLocked(routing.Prefixes)
+		s.syncRoutesLocked(slices.Sorted(maps.Keys(all)))
 	}
 
-	var prefixes, communities []string
-	if announce && routing != nil {
-		prefixes, communities = routing.Prefixes, routing.Communities
+	want := map[string][]string{}
+	if announce {
+		want = all
 	}
-	if slices.Equal(prefixes, s.prefixes) && slices.Equal(communities, s.communities) {
+	if maps.EqualFunc(want, s.announced, slices.Equal) {
 		return
 	}
-	if len(prefixes) > 0 && !s.startLocked(routerId) {
+	if len(want) > 0 && !s.startLocked(routerId) {
 		return
 	}
 
-	for _, p := range s.prefixes {
-		if slices.Contains(prefixes, p) {
+	for p := range s.announced {
+		if _, ok := want[p]; ok {
 			continue
 		}
 		if err := s.withdraw(p); err != nil {
 			log.WithFields(log.Fields{"prefix": p}).WithError(err).Error("Failed to withdraw prefix")
 		}
 	}
-	for _, p := range prefixes {
-		if slices.Contains(s.prefixes, p) && slices.Equal(communities, s.communities) {
+	for p, communities := range want {
+		if prev, ok := s.announced[p]; ok && slices.Equal(prev, communities) {
 			continue
 		}
 		if err := s.announce(p, communities); err != nil {
@@ -80,14 +84,35 @@ func (s *Speaker) Apply(routerId string, routing *snapshotv1.Routing, announce b
 		}
 	}
 
-	if len(prefixes) == 0 {
+	if len(want) == 0 {
 		metricWithdrawals.WithLabelValues(reason).Inc()
-		log.WithFields(log.Fields{"reason": reason, "prefixes": len(s.prefixes)}).Warn("Routes withdrawn")
+		log.WithFields(log.Fields{"reason": reason, "prefixes": len(s.announced)}).Warn("Routes withdrawn")
 	} else {
-		log.WithFields(log.Fields{"prefixes": strings.Join(prefixes, ","), "communities": strings.Join(communities, ",")}).Info("Routes announced")
+		log.WithFields(log.Fields{
+			"prefixes":    strings.Join(slices.Sorted(maps.Keys(want)), ","),
+			"communities": strings.Join(routing.Communities, ","),
+		}).Info("Routes announced")
 	}
-	s.prefixes, s.communities = prefixes, communities
-	metricAnnounced.Set(float64(len(prefixes)))
+	s.announced = want
+	metricAnnounced.Set(float64(len(want)))
+}
+
+// routesOf maps each prefix to announce to its communities: the anycast prefixes get the region's communities and
+// the unicast addresses are host routes tagged no-export.
+func routesOf(routing *snapshotv1.Routing) map[string][]string {
+	routes := map[string][]string{}
+	for _, p := range routing.GetPrefixes() {
+		routes[p] = routing.Communities
+	}
+	for _, a := range routing.GetUnicast() {
+		addr, err := netip.ParseAddr(a)
+		if err != nil {
+			log.WithFields(log.Fields{"addr": a}).WithError(err).Error("Invalid unicast address")
+			continue
+		}
+		routes[netip.PrefixFrom(addr, addr.BitLen()).String()] = []string{noExport}
+	}
+	return routes
 }
 
 // Stop closes the BGP sessions, which makes the routers drop anything still announced.

@@ -22,6 +22,8 @@ func (d *Database) CreateSchema() error {
 			country VARCHAR(2) NOT NULL,
 			unicast_v4 VARCHAR(50) NOT NULL DEFAULT '',
 			unicast_v6 VARCHAR(50) NOT NULL DEFAULT '',
+			latitude DOUBLE PRECISION,
+			longitude DOUBLE PRECISION,
 			is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
 			is_canary BOOLEAN NOT NULL DEFAULT FALSE,
 			bgp_communities TEXT[] NOT NULL DEFAULT '{}',

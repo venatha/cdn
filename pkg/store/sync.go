@@ -88,7 +88,10 @@ func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 			continue
 		case *snapshotv1.Update_Routing:
 			s.saveRouting(v.Routing)
-			log.WithFields(log.Fields{"prefixes": len(v.Routing.Prefixes), "communities": len(v.Routing.Communities)}).Info("Routing updated")
+			log.WithFields(log.Fields{"prefixes": len(v.Routing.Prefixes), "communities": len(v.Routing.Communities), "unicast": len(v.Routing.Unicast)}).Info("Routing updated")
+		case *snapshotv1.Update_Regions:
+			s.saveRegions(v.Regions)
+			continue
 		case *snapshotv1.Update_Mesh:
 			s.applyMesh(v.Mesh)
 		case *snapshotv1.Update_Purge:
@@ -286,6 +289,7 @@ func domainConfig(d *snapshotv1.Domain) DomainConfig {
 	c := d.GetCache()
 	cfg := DomainConfig{
 		Domain:           d.Hostname,
+		Regions:          d.Regions,
 		Origin:           d.GetOrigin().GetUrl(),
 		OriginHostHeader: d.GetOrigin().GetHostHeader(),
 		OriginSkipVerify: d.GetOrigin().GetSkipVerify(),

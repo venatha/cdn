@@ -24,6 +24,7 @@ message Update {
     Members members = 5;
     Routing routing = 6;
     Mesh mesh = 7;
+    Regions regions = 8;
   }
 }
 
@@ -104,10 +105,23 @@ message Member {
   string addr = 2;
 }
 
-// Routing is what the region's nodes announce: the anycast prefixes, with the region's BGP communities.
+// Routing is what the region's nodes announce: the anycast prefixes with the region's BGP communities,
+// and the region's unicast addresses, announced no-export for other PoPs to reach it.
 message Routing {
   repeated string prefixes = 1;
   repeated string communities = 2;
+  repeated string unicast = 3;
+}
+
+// Regions names the receiving node's region and lists the other regions it can forward to, nearest first.
+message Regions {
+  string self = 1;
+  repeated Region regions = 2;
+}
+
+message Region {
+  string code = 1;
+  repeated string addrs = 2;
 }
 
 // Mesh carries the CA bundle nodes trust (the first certificate signs) and, in reply to a csr, the node's certificate.

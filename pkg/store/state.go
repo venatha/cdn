@@ -135,21 +135,11 @@ func (s *Store) savePurge(seq uint64) {
 }
 
 func (s *Store) loadRouting() {
-	data, err := os.ReadFile(s.routingPath)
-	if errors.Is(err, os.ErrNotExist) {
-		log.WithFields(log.Fields{"path": s.routingPath}).Info("No routing recorded")
-		return
-	}
 	routing := &snapshotv1.Routing{}
-	if err == nil {
-		err = proto.Unmarshal(data, routing)
+	if loadMessage(s.routingPath, routing) {
+		s.routing = routing
+		log.WithFields(log.Fields{"path": s.routingPath, "prefixes": len(routing.Prefixes), "unicast": len(routing.Unicast)}).Info("Loaded routing")
 	}
-	if err != nil {
-		log.WithFields(log.Fields{"path": s.routingPath}).WithError(err).Error("Failed to read routing")
-		return
-	}
-	s.routing = routing
-	log.WithFields(log.Fields{"path": s.routingPath, "prefixes": len(routing.Prefixes)}).Info("Loaded routing")
 }
 
 // saveRouting keeps the routing so the agent can announce after a restart while the distributor is unreachable.
@@ -157,13 +147,47 @@ func (s *Store) saveRouting(routing *snapshotv1.Routing) {
 	s.mu.Lock()
 	s.routing = routing
 	s.mu.Unlock()
+	saveMessage(s.routingPath, routing)
+}
 
-	data, err := proto.Marshal(routing)
+func (s *Store) loadRegions() {
+	regions := &snapshotv1.Regions{}
+	if loadMessage(s.regionsPath, regions) && s.OnRegions != nil {
+		s.OnRegions(regions)
+	}
+}
+
+// saveRegions keeps the region list so a restarted edge forwards to pull zones while the distributor is unreachable.
+func (s *Store) saveRegions(regions *snapshotv1.Regions) {
+	if s.OnRegions != nil {
+		s.OnRegions(regions)
+	}
+	saveMessage(s.regionsPath, regions)
+}
+
+func loadMessage(path string, m proto.Message) bool {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		log.WithFields(log.Fields{"path": path}).Info("Nothing recorded")
+		return false
+	}
 	if err == nil {
-		err = writeFile(s.routingPath, data)
+		err = proto.Unmarshal(data, m)
 	}
 	if err != nil {
-		log.WithFields(log.Fields{"path": s.routingPath}).WithError(err).Error("Failed to write routing")
+		log.WithFields(log.Fields{"path": path}).WithError(err).Error("Failed to read state")
+		return false
+	}
+	return true
+}
+
+func saveMessage(path string, m proto.Message) {
+	data, err := proto.Marshal(m)
+	if err == nil {
+		err = writeFile(path, data)
+	}
+	if err != nil {
+		log.WithFields(log.Fields{"path": path}).WithError(err).Error("Failed to write state")
 	}
 }
 

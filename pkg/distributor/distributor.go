@@ -47,8 +47,8 @@ type Distributor struct {
 	rolledBack      bool
 	reason          string
 	started         time.Time
-	prefixes        []string
-	communities     map[string][]string
+	routing         map[string]*snapshotv1.Routing
+	regions         map[string]*snapshotv1.Regions
 	ca              *mesh.CA
 
 	purgeSeq atomic.Uint64

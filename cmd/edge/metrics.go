@@ -26,6 +26,11 @@ var (
 		Buckets: []float64{.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10, 30},
 	}, []string{"cache"})
 
+	metricLoops = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "edge_loops_total",
+		Help: "Requests refused because they had already passed through the CDN too many times.",
+	})
+
 	metricUnknownDomain = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "edge_unknown_domain_total",
 		Help: "Requests for a Host that is not configured.",

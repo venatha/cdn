@@ -42,6 +42,12 @@ func validateRegion(r cdnStructs.RegionRequest) error {
 			return errors.New("unicast_v6 must be an IPv6 address")
 		}
 	}
+	if (r.Latitude == nil) != (r.Longitude == nil) {
+		return errors.New("latitude and longitude must be set together")
+	}
+	if r.Latitude != nil && (*r.Latitude < -90 || *r.Latitude > 90 || *r.Longitude < -180 || *r.Longitude > 180) {
+		return errors.New("latitude must be between -90 and 90 and longitude between -180 and 180")
+	}
 	if len(r.BgpCommunities) > 20 {
 		return errors.New("bgp_communities has more than 20 entries")
 	}
@@ -80,6 +86,8 @@ func regionFor(id string, r cdnStructs.RegionRequest) database.Region {
 		CountryCode: r.CountryCode,
 		UnicastV4:   r.UnicastV4,
 		UnicastV6:   r.UnicastV6,
+		Latitude:    r.Latitude,
+		Longitude:   r.Longitude,
 		IsEnabled:   r.IsEnabled,
 		IsCanary:    r.IsCanary,
 
@@ -96,6 +104,8 @@ func regionResponse(r database.Region) cdnStructs.RegionResponse {
 		CountryCode: r.CountryCode,
 		UnicastV4:   r.UnicastV4,
 		UnicastV6:   r.UnicastV6,
+		Latitude:    r.Latitude,
+		Longitude:   r.Longitude,
 		IsEnabled:   r.IsEnabled,
 		IsCanary:    r.IsCanary,
 		HasToken:    r.TokenHash != "",

@@ -28,7 +28,8 @@ type subscriber struct {
 	sent        atomic.Uint64
 	purgeSent   uint64
 	membersSent string
-	routingSent string
+	routingSent *snapshotv1.Routing
+	regionsSent *snapshotv1.Regions
 	caSent      []byte
 	csrSigned   []byte
 

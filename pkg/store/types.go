@@ -18,6 +18,7 @@ type Site struct {
 
 type DomainConfig struct {
 	Domain           string
+	Regions          []string
 	Origin           string
 	OriginHostHeader string
 	OriginSkipVerify bool

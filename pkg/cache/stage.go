@@ -3,6 +3,7 @@ package cache
 import (
 	"cdn/pkg/filters"
 	"cdn/pkg/peer"
+	"cdn/pkg/pullzone"
 	"cdn/pkg/store"
 	"context"
 	"errors"
@@ -18,14 +19,31 @@ import (
 type Stage struct {
 	cache *Cache
 	peers *peer.Client
+	zones *pullzone.Client
 }
 
-// NewStage takes the peer client used to reach each key's owner, nil when this node serves every key.
-func NewStage(c *Cache, peers *peer.Client) *Stage {
-	return &Stage{cache: c, peers: peers}
+// NewStage takes the peer client used to reach each key's owner, nil when this node serves every key,
+// and the pull-zone client used for domains this region doesn't cache.
+func NewStage(c *Cache, peers *peer.Client, zones *pullzone.Client) *Stage {
+	return &Stage{cache: c, peers: peers, zones: zones}
 }
 
 func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.HandlerFunc) {
+	if !s.zones.Local(site.Config.Regions) {
+		s.serveRemote(c, site, next)
+		return
+	}
+	s.handle(c, site, next, false)
+}
+
+// HandleMesh serves a request forwarded by another region, which is never forwarded to a third.
+// If this region doesn't cache the domain (e.g. config differs during a rollout) it goes to the origin.
+func (s *Stage) HandleMesh(c *filters.Context, site *store.Site, next filters.HandlerFunc) {
+	if !s.zones.Local(site.Config.Regions) {
+		c.CacheStatus = "bypass"
+		next(c)
+		return
+	}
 	s.handle(c, site, next, false)
 }
 

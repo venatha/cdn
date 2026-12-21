@@ -12,6 +12,9 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// maxLoops is how many times a request may already have passed through the CDN to an origin.
+const maxLoops = 3
+
 func handler(w http.ResponseWriter, r *http.Request) {
 	requestId := rand.Text()
 	r.Header.Set("X-Request-Id", requestId)
@@ -28,6 +31,14 @@ func handler(w http.ResponseWriter, r *http.Request) {
 		metricUnknownDomain.Inc()
 		setEdgeHeaders(w.Header(), requestId)
 		http.Error(w, "unknown domain", 404)
+		return
+	}
+
+	if store.LoopCount(r.Header) >= maxLoops {
+		log.WithFields(log.Fields{"host": host, "request_id": requestId}).Warn("Request loop detected")
+		metricLoops.Inc()
+		setEdgeHeaders(w.Header(), requestId)
+		http.Error(w, "loop detected", http.StatusLoopDetected)
 		return
 	}
 
@@ -76,8 +87,8 @@ func handler(w http.ResponseWriter, r *http.Request) {
 
 func setEdgeHeaders(h http.Header, requestId string) {
 	h.Set("X-Request-Id", requestId)
-	if edgePop != "" {
-		h.Set("X-Served-By", edgePop)
+	if region := edgeZones.Self(); region != "" {
+		h.Set("X-Served-By", region)
 	}
 }
 

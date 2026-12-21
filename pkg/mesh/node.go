@@ -178,23 +178,23 @@ func (n *Node) Watch(changed func()) {
 	}
 }
 
-// ServerTLS and ClientTLS only accept peers with a certificate from the mesh CA for this node's region.
-func (n *Node) ServerTLS() *tls.Config {
+// ServerTLS and ClientTLS only accept peers with a certificate from the mesh CA, and with sameRegion only from this node's region.
+func (n *Node) ServerTLS(sameRegion bool) *tls.Config {
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,
 		GetCertificate:   func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return n.current() },
 		ClientAuth:       tls.RequireAnyClientCert,
-		VerifyConnection: n.verifyPeer,
+		VerifyConnection: n.verifier(sameRegion),
 	}
 }
 
-func (n *Node) ClientTLS() *tls.Config {
+func (n *Node) ClientTLS(sameRegion bool) *tls.Config {
 	return &tls.Config{
 		MinVersion:           tls.VersionTLS13,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return n.current() },
-		// Peers are dialled by IP and identified by their URI SAN, checked in verifyPeer instead of by hostname.
+		// Peers are dialled by IP and identified by their URI SAN, checked in verifier instead of by hostname.
 		InsecureSkipVerify: true,
-		VerifyConnection:   n.verifyPeer,
+		VerifyConnection:   n.verifier(sameRegion),
 	}
 }
 
@@ -207,21 +207,23 @@ func (n *Node) current() (*tls.Certificate, error) {
 	return n.cert, nil
 }
 
-func (n *Node) verifyPeer(cs tls.ConnectionState) error {
-	if len(cs.PeerCertificates) == 0 {
-		return errors.New("peer sent no certificate")
+func (n *Node) verifier(sameRegion bool) func(tls.ConnectionState) error {
+	return func(cs tls.ConnectionState) error {
+		if len(cs.PeerCertificates) == 0 {
+			return errors.New("peer sent no certificate")
+		}
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if !n.readyLocked() {
+			return errNoCertificate
+		}
+		peer := cs.PeerCertificates[0]
+		if err := n.verifyLocked(peer); err != nil {
+			return err
+		}
+		if region := regionOf(peer); sameRegion && region != regionOf(n.cert.Leaf) {
+			return fmt.Errorf("peer certificate is for region %q", region)
+		}
+		return nil
 	}
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if !n.readyLocked() {
-		return errNoCertificate
-	}
-	peer := cs.PeerCertificates[0]
-	if err := n.verifyLocked(peer); err != nil {
-		return err
-	}
-	if region := regionOf(peer); region != regionOf(n.cert.Leaf) {
-		return fmt.Errorf("peer certificate is for region %q", region)
-	}
-	return nil
 }

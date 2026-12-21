@@ -30,6 +30,7 @@ type Store struct {
 	purgePath   string
 	routingPath string
 	meshPath    string
+	regionsPath string
 	keys        []*fernet.Key
 
 	mu           sync.Mutex
@@ -46,6 +47,7 @@ type Store struct {
 	OnPurge   func(site *Site, p Purge)
 	OnWipe    func()
 	OnMembers func(m *snapshotv1.Members)
+	OnRegions func(r *snapshotv1.Regions)
 
 	snapshotv1.UnimplementedEdgeServer
 }
@@ -56,6 +58,7 @@ func NewStore(cfg config.Edge) *Store {
 		purgePath:   filepath.Join(cfg.StateDir, "purge"),
 		routingPath: filepath.Join(cfg.StateDir, "routing.pb"),
 		meshPath:    filepath.Join(cfg.StateDir, "mesh.json"),
+		regionsPath: filepath.Join(cfg.StateDir, "regions.pb"),
 		Mesh:        mesh.NewNode(),
 		domains:     map[string]*snapshotv1.Domain{},
 		certs:       map[string]*snapshotv1.Certificate{},
@@ -92,6 +95,7 @@ func (s *Store) notify() {
 func (s *Store) Start() {
 	s.loadPurge()
 	s.loadRouting()
+	s.loadRegions()
 	s.loadMesh()
 	s.loadState()
 	go s.saveLoop()
@@ -145,10 +149,11 @@ func buildSite(cfg DomainConfig) (*Site, error) {
 	if cfg.OriginSkipVerify {
 		proxy.Transport = insecureTransport
 	}
-	if cfg.OriginHostHeader != "" {
-		director := proxy.Director
-		proxy.Director = func(r *http.Request) {
-			director(r)
+	director := proxy.Director
+	proxy.Director = func(r *http.Request) {
+		director(r)
+		r.Header.Add("CDN-Loop", cdnId)
+		if cfg.OriginHostHeader != "" {
 			r.Host = cfg.OriginHostHeader
 		}
 	}

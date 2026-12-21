@@ -11,7 +11,7 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
+var HopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
 
 type Client struct {
 	node      *mesh.Node
@@ -29,7 +29,7 @@ func NewClient(node *mesh.Node, r *ring.Ring) *Client {
 		ring: r,
 		transport: &http.Transport{
 			DialContext:     dialer.DialContext,
-			TLSClientConfig: node.ClientTLS(),
+			TLSClientConfig: node.ClientTLS(true),
 			Protocols:       &protocols,
 			HTTP2:           &http.HTTP2Config{SendPingTimeout: 5 * time.Second, PingTimeout: 2 * time.Second},
 		},
@@ -83,12 +83,12 @@ func (cl *Client) send(r *http.Request, m ring.Member, extra http.Header) (*http
 	out.Host = r.Host
 	out.RequestURI = ""
 	out.Body, out.ContentLength = nil, 0
-	for _, h := range hopHeaders {
+	for _, h := range HopHeaders {
 		out.Header.Del(h)
 	}
 	for k, v := range extra {
 		out.Header[k] = v
 	}
-	out.Header.Set(headerClient, r.RemoteAddr)
+	out.Header.Set(HeaderClient, r.RemoteAddr)
 	return cl.transport.RoundTrip(out)
 }

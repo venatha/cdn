@@ -61,8 +61,9 @@ func (d *Distributor) compile() error {
 		d.ca = ca
 		d.wakeLocked()
 	}
-	if d.communities == nil || !slices.Equal(d.prefixes, data.Prefixes) || !maps.EqualFunc(d.communities, data.Communities, slices.Equal) {
-		d.prefixes, d.communities = data.Prefixes, data.Communities
+	routing, regions := regionUpdates(data.Prefixes, data.Regions)
+	if !maps.EqualFunc(d.routing, routing, protoEqual) || !maps.EqualFunc(d.regions, regions, protoEqual) {
+		d.routing, d.regions = routing, regions
 		d.wakeLocked()
 	}
 
@@ -98,6 +99,10 @@ func (d *Distributor) compile() error {
 		"duration_ms":           time.Since(start).Milliseconds(),
 	}).Info("Config version created")
 	return nil
+}
+
+func protoEqual[T proto.Message](a, b T) bool {
+	return proto.Equal(a, b)
 }
 
 // setPurgeAllVersion records the version carrying these purge-alls. If it fails, a later compile records a later version.

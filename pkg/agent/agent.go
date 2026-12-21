@@ -356,7 +356,7 @@ func (a *Agent) applyRoutes() {
 		reason = "edge_disconnected"
 	case !st.Ready || time.Since(readySince) < announceAfter:
 		reason = "edge_not_ready"
-	case len(routing.GetPrefixes()) == 0:
+	case len(routing.GetPrefixes())+len(routing.GetUnicast()) == 0:
 		reason = "no_prefixes"
 	}
 	a.speaker.Apply(routerId, routing, reason == "", reason)

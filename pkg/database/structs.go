@@ -14,6 +14,8 @@ type Region struct {
 	CountryCode    string                 `db:"country"`
 	UnicastV4      string                 `db:"unicast_v4"`
 	UnicastV6      string                 `db:"unicast_v6"`
+	Latitude       *float64               `db:"latitude"`
+	Longitude      *float64               `db:"longitude"`
 	IsEnabled      bool                   `db:"is_enabled"`
 	IsCanary       bool                   `db:"is_canary"`
 	BgpCommunities postgresql.StringArray `db:"bgp_communities"`
