@@ -29,11 +29,14 @@ type subscriber struct {
 	purgeSent   uint64
 	membersSent string
 	routingSent string
+	caSent      []byte
+	csrSigned   []byte
 
 	mu       sync.Mutex
 	steps    []step
 	peerAddr string
 	ready    bool
+	csr      []byte
 }
 
 type regionKey struct{}
@@ -114,6 +117,7 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 	sub.sent.Store(hello.AppliedVersion)
 	sub.record(hello.AppliedVersion, hello.Ready, time.Now())
 	sub.setMember(hello.PeerAddr, hello.Ready)
+	sub.setCsr(hello.Csr)
 	d.mu.Lock()
 	d.subscribers[sub] = struct{}{}
 	metricAgents.Set(float64(len(d.subscribers)))
@@ -140,6 +144,9 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 			sub.record(r.AppliedVersion, r.Ready, time.Now())
 			if sub.setMember(r.PeerAddr, r.Ready) {
 				d.wakeRegion(sub.regionId)
+			}
+			if sub.setCsr(r.Csr) {
+				sub.wakeUp()
 			}
 			if r.Error != "" {
 				// The edge kept r.AppliedVersion; the next version is sent from there instead of resending now.
@@ -174,6 +181,9 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 				return err
 			}
 			if err := d.sendRouting(stream, sub, fields); err != nil {
+				return err
+			}
+			if err := d.sendMesh(stream, sub, fields); err != nil {
 				return err
 			}
 		}

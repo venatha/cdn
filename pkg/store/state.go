@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cdn/pkg/mesh"
 	"cdn/pkg/snapshot/snapshotv1"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -162,6 +164,63 @@ func (s *Store) saveRouting(routing *snapshotv1.Routing) {
 	}
 	if err != nil {
 		log.WithFields(log.Fields{"path": s.routingPath}).WithError(err).Error("Failed to write routing")
+	}
+}
+
+func (s *Store) loadMesh() {
+	if s.keys == nil {
+		return
+	}
+	data, err := os.ReadFile(s.meshPath)
+	if errors.Is(err, os.ErrNotExist) {
+		log.WithFields(log.Fields{"path": s.meshPath}).Info("No mesh certificate recorded")
+		return
+	}
+	var st mesh.State
+	if err == nil {
+		err = json.Unmarshal(data, &st)
+	}
+	if err == nil {
+		st.KeyPem = fernet.VerifyAndDecrypt(st.KeyPem, 0, s.keys)
+		if st.KeyPem == nil {
+			err = errors.New("failed to decrypt key")
+		}
+	}
+	if err == nil {
+		err = s.Mesh.Load(st)
+	}
+	if err != nil {
+		log.WithFields(log.Fields{"path": s.meshPath}).WithError(err).Error("Failed to read mesh certificate")
+		return
+	}
+	log.WithFields(log.Fields{"path": s.meshPath}).Info("Loaded mesh certificate")
+}
+
+// applyMesh installs a new CA bundle or certificate and saves it, so the node stays in the ring while the distributor is unreachable.
+func (s *Store) applyMesh(m *snapshotv1.Mesh) {
+	st, changed, err := s.Mesh.Apply(m)
+	if err != nil {
+		log.WithError(err).Error("Failed to apply mesh certificate")
+		return
+	}
+	if !changed {
+		return
+	}
+	log.WithFields(log.Fields{"ca": len(m.CaPem) > 0, "certificate": len(m.CertPem) > 0}).Info("Mesh certificate updated")
+	if s.keys == nil || st.KeyPem == nil {
+		return
+	}
+
+	st.KeyPem, err = fernet.EncryptAndSign(st.KeyPem, s.keys[0])
+	var data []byte
+	if err == nil {
+		data, err = json.Marshal(st)
+	}
+	if err == nil {
+		err = writeFile(s.meshPath, data)
+	}
+	if err != nil {
+		log.WithFields(log.Fields{"path": s.meshPath}).WithError(err).Error("Failed to write mesh certificate")
 	}
 }
 

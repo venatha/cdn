@@ -3,6 +3,7 @@ package distributor
 import (
 	"cdn/pkg/config"
 	"cdn/pkg/database"
+	"cdn/pkg/mesh"
 	"cdn/pkg/snapshot/snapshotv1"
 	"context"
 	"net/http"
@@ -48,6 +49,7 @@ type Distributor struct {
 	started         time.Time
 	prefixes        []string
 	communities     map[string][]string
+	ca              *mesh.CA
 
 	purgeSeq atomic.Uint64
 	ready    atomic.Bool
@@ -58,6 +60,9 @@ func New(cfg config.Distributor) *Distributor {
 	keys, err := fernet.DecodeKeys(cfg.EncryptionKey)
 	if err != nil {
 		log.WithError(err).Fatal("Invalid encryption_key")
+	}
+	if cfg.CaCertFile == "" {
+		log.Warn("No ca_cert_file set, edges get no mesh certificates")
 	}
 	db := database.NewDatabase(cfg.Database)
 	if err := db.Connect(); err != nil {

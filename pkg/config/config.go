@@ -26,6 +26,8 @@ type Distributor struct {
 	EncryptionKey   string   `json:"encryption_key"`
 	DefaultCertFile string   `json:"default_cert_file"`
 	DefaultKeyFile  string   `json:"default_key_file"`
+	CaCertFile      string   `json:"ca_cert_file"`
+	CaKeyFile       string   `json:"ca_key_file"`
 	Database        Database `json:"database"`
 }
 
@@ -42,7 +44,6 @@ type Edge struct {
 	AdminAddr     string `json:"admin_addr"`
 	PeerAddr      string `json:"peer_addr"`
 	PeerNetwork   string `json:"peer_network"`
-	PeerKey       string `json:"peer_key"`
 	Pop           string `json:"pop"`
 	SocketPath    string `json:"socket_path"`
 	StateDir      string `json:"state_dir"`

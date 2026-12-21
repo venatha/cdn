@@ -33,6 +33,7 @@ type Update struct {
 	//	*Update_PurgeReset
 	//	*Update_Members
 	//	*Update_Routing
+	//	*Update_Mesh
 	Update        isUpdate_Update `protobuf_oneof:"update"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -129,6 +130,15 @@ func (x *Update) GetRouting() *Routing {
 	return nil
 }
 
+func (x *Update) GetMesh() *Mesh {
+	if x != nil {
+		if x, ok := x.Update.(*Update_Mesh); ok {
+			return x.Mesh
+		}
+	}
+	return nil
+}
+
 type isUpdate_Update interface {
 	isUpdate_Update()
 }
@@ -157,6 +167,10 @@ type Update_Routing struct {
 	Routing *Routing `protobuf:"bytes,6,opt,name=routing,proto3,oneof"`
 }
 
+type Update_Mesh struct {
+	Mesh *Mesh `protobuf:"bytes,7,opt,name=mesh,proto3,oneof"`
+}
+
 func (*Update_Snapshot) isUpdate_Update() {}
 
 func (*Update_Delta) isUpdate_Update() {}
@@ -168,6 +182,8 @@ func (*Update_PurgeReset) isUpdate_Update() {}
 func (*Update_Members) isUpdate_Update() {}
 
 func (*Update_Routing) isUpdate_Update() {}
+
+func (*Update_Mesh) isUpdate_Update() {}
 
 type Snapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -956,6 +972,59 @@ func (x *Routing) GetCommunities() []string {
 	return nil
 }
 
+// Mesh carries the CA bundle nodes trust (the first certificate signs) and, in reply to a csr, the node's certificate.
+type Mesh struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CaPem         []byte                 `protobuf:"bytes,1,opt,name=ca_pem,json=caPem,proto3" json:"ca_pem,omitempty"`
+	CertPem       []byte                 `protobuf:"bytes,2,opt,name=cert_pem,json=certPem,proto3" json:"cert_pem,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Mesh) Reset() {
+	*x = Mesh{}
+	mi := &file_snapshot_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Mesh) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Mesh) ProtoMessage() {}
+
+func (x *Mesh) ProtoReflect() protoreflect.Message {
+	mi := &file_snapshot_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Mesh.ProtoReflect.Descriptor instead.
+func (*Mesh) Descriptor() ([]byte, []int) {
+	return file_snapshot_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *Mesh) GetCaPem() []byte {
+	if x != nil {
+		return x.CaPem
+	}
+	return nil
+}
+
+func (x *Mesh) GetCertPem() []byte {
+	if x != nil {
+		return x.CertPem
+	}
+	return nil
+}
+
 type Status struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	AppliedVersion uint64                 `protobuf:"varint,1,opt,name=applied_version,json=appliedVersion,proto3" json:"applied_version,omitempty"`
@@ -964,13 +1033,15 @@ type Status struct {
 	AppliedPurge   uint64                 `protobuf:"varint,4,opt,name=applied_purge,json=appliedPurge,proto3" json:"applied_purge,omitempty"`
 	PeerAddr       string                 `protobuf:"bytes,5,opt,name=peer_addr,json=peerAddr,proto3" json:"peer_addr,omitempty"`
 	Routing        *Routing               `protobuf:"bytes,6,opt,name=routing,proto3" json:"routing,omitempty"`
+	Csr            []byte                 `protobuf:"bytes,7,opt,name=csr,proto3" json:"csr,omitempty"`
+	MeshReady      bool                   `protobuf:"varint,8,opt,name=mesh_ready,json=meshReady,proto3" json:"mesh_ready,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Status) Reset() {
 	*x = Status{}
-	mi := &file_snapshot_proto_msgTypes[13]
+	mi := &file_snapshot_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -982,7 +1053,7 @@ func (x *Status) String() string {
 func (*Status) ProtoMessage() {}
 
 func (x *Status) ProtoReflect() protoreflect.Message {
-	mi := &file_snapshot_proto_msgTypes[13]
+	mi := &file_snapshot_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -995,7 +1066,7 @@ func (x *Status) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Status.ProtoReflect.Descriptor instead.
 func (*Status) Descriptor() ([]byte, []int) {
-	return file_snapshot_proto_rawDescGZIP(), []int{13}
+	return file_snapshot_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Status) GetAppliedVersion() uint64 {
@@ -1040,6 +1111,20 @@ func (x *Status) GetRouting() *Routing {
 	return nil
 }
 
+func (x *Status) GetCsr() []byte {
+	if x != nil {
+		return x.Csr
+	}
+	return nil
+}
+
+func (x *Status) GetMeshReady() bool {
+	if x != nil {
+		return x.MeshReady
+	}
+	return false
+}
+
 type AgentReport struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Node           string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
@@ -1048,13 +1133,14 @@ type AgentReport struct {
 	Error          string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
 	AppliedPurge   uint64                 `protobuf:"varint,5,opt,name=applied_purge,json=appliedPurge,proto3" json:"applied_purge,omitempty"`
 	PeerAddr       string                 `protobuf:"bytes,6,opt,name=peer_addr,json=peerAddr,proto3" json:"peer_addr,omitempty"`
+	Csr            []byte                 `protobuf:"bytes,7,opt,name=csr,proto3" json:"csr,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AgentReport) Reset() {
 	*x = AgentReport{}
-	mi := &file_snapshot_proto_msgTypes[14]
+	mi := &file_snapshot_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1066,7 +1152,7 @@ func (x *AgentReport) String() string {
 func (*AgentReport) ProtoMessage() {}
 
 func (x *AgentReport) ProtoReflect() protoreflect.Message {
-	mi := &file_snapshot_proto_msgTypes[14]
+	mi := &file_snapshot_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1079,7 +1165,7 @@ func (x *AgentReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentReport.ProtoReflect.Descriptor instead.
 func (*AgentReport) Descriptor() ([]byte, []int) {
-	return file_snapshot_proto_rawDescGZIP(), []int{14}
+	return file_snapshot_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *AgentReport) GetNode() string {
@@ -1124,11 +1210,18 @@ func (x *AgentReport) GetPeerAddr() string {
 	return ""
 }
 
+func (x *AgentReport) GetCsr() []byte {
+	if x != nil {
+		return x.Csr
+	}
+	return nil
+}
+
 var File_snapshot_proto protoreflect.FileDescriptor
 
 const file_snapshot_proto_rawDesc = "" +
 	"\n" +
-	"\x0esnapshot.proto\x12\x0fcdn.snapshot.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd7\x02\n" +
+	"\x0esnapshot.proto\x12\x0fcdn.snapshot.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x84\x03\n" +
 	"\x06Update\x127\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x19.cdn.snapshot.v1.SnapshotH\x00R\bsnapshot\x12.\n" +
 	"\x05delta\x18\x02 \x01(\v2\x16.cdn.snapshot.v1.DeltaH\x00R\x05delta\x12.\n" +
@@ -1136,7 +1229,8 @@ const file_snapshot_proto_rawDesc = "" +
 	"\vpurge_reset\x18\x04 \x01(\v2\x1b.cdn.snapshot.v1.PurgeResetH\x00R\n" +
 	"purgeReset\x124\n" +
 	"\amembers\x18\x05 \x01(\v2\x18.cdn.snapshot.v1.MembersH\x00R\amembers\x124\n" +
-	"\arouting\x18\x06 \x01(\v2\x18.cdn.snapshot.v1.RoutingH\x00R\aroutingB\b\n" +
+	"\arouting\x18\x06 \x01(\v2\x18.cdn.snapshot.v1.RoutingH\x00R\arouting\x12+\n" +
+	"\x04mesh\x18\a \x01(\v2\x15.cdn.snapshot.v1.MeshH\x00R\x04meshB\b\n" +
 	"\x06update\"\x99\x01\n" +
 	"\bSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x121\n" +
@@ -1203,21 +1297,28 @@ const file_snapshot_proto_rawDesc = "" +
 	"\x04addr\x18\x02 \x01(\tR\x04addr\"G\n" +
 	"\aRouting\x12\x1a\n" +
 	"\bprefixes\x18\x01 \x03(\tR\bprefixes\x12 \n" +
-	"\vcommunities\x18\x02 \x03(\tR\vcommunities\"\xd3\x01\n" +
+	"\vcommunities\x18\x02 \x03(\tR\vcommunities\"8\n" +
+	"\x04Mesh\x12\x15\n" +
+	"\x06ca_pem\x18\x01 \x01(\fR\x05caPem\x12\x19\n" +
+	"\bcert_pem\x18\x02 \x01(\fR\acertPem\"\x84\x02\n" +
 	"\x06Status\x12'\n" +
 	"\x0fapplied_version\x18\x01 \x01(\x04R\x0eappliedVersion\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12#\n" +
 	"\rapplied_purge\x18\x04 \x01(\x04R\fappliedPurge\x12\x1b\n" +
 	"\tpeer_addr\x18\x05 \x01(\tR\bpeerAddr\x122\n" +
-	"\arouting\x18\x06 \x01(\v2\x18.cdn.snapshot.v1.RoutingR\arouting\"\xb8\x01\n" +
+	"\arouting\x18\x06 \x01(\v2\x18.cdn.snapshot.v1.RoutingR\arouting\x12\x10\n" +
+	"\x03csr\x18\a \x01(\fR\x03csr\x12\x1d\n" +
+	"\n" +
+	"mesh_ready\x18\b \x01(\bR\tmeshReady\"\xca\x01\n" +
 	"\vAgentReport\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12'\n" +
 	"\x0fapplied_version\x18\x02 \x01(\x04R\x0eappliedVersion\x12\x14\n" +
 	"\x05ready\x18\x03 \x01(\bR\x05ready\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12#\n" +
 	"\rapplied_purge\x18\x05 \x01(\x04R\fappliedPurge\x12\x1b\n" +
-	"\tpeer_addr\x18\x06 \x01(\tR\bpeerAddr2D\n" +
+	"\tpeer_addr\x18\x06 \x01(\tR\bpeerAddr\x12\x10\n" +
+	"\x03csr\x18\a \x01(\fR\x03csr2D\n" +
 	"\x04Edge\x12<\n" +
 	"\x04Sync\x12\x17.cdn.snapshot.v1.Update\x1a\x17.cdn.snapshot.v1.Status(\x010\x012U\n" +
 	"\vDistributor\x12F\n" +
@@ -1235,7 +1336,7 @@ func file_snapshot_proto_rawDescGZIP() []byte {
 	return file_snapshot_proto_rawDescData
 }
 
-var file_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_snapshot_proto_goTypes = []any{
 	(*Update)(nil),                // 0: cdn.snapshot.v1.Update
 	(*Snapshot)(nil),              // 1: cdn.snapshot.v1.Snapshot
@@ -1250,10 +1351,11 @@ var file_snapshot_proto_goTypes = []any{
 	(*Members)(nil),               // 10: cdn.snapshot.v1.Members
 	(*Member)(nil),                // 11: cdn.snapshot.v1.Member
 	(*Routing)(nil),               // 12: cdn.snapshot.v1.Routing
-	(*Status)(nil),                // 13: cdn.snapshot.v1.Status
-	(*AgentReport)(nil),           // 14: cdn.snapshot.v1.AgentReport
-	(*structpb.Struct)(nil),       // 15: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 16: google.protobuf.Timestamp
+	(*Mesh)(nil),                  // 13: cdn.snapshot.v1.Mesh
+	(*Status)(nil),                // 14: cdn.snapshot.v1.Status
+	(*AgentReport)(nil),           // 15: cdn.snapshot.v1.AgentReport
+	(*structpb.Struct)(nil),       // 16: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 17: google.protobuf.Timestamp
 }
 var file_snapshot_proto_depIdxs = []int32{
 	1,  // 0: cdn.snapshot.v1.Update.snapshot:type_name -> cdn.snapshot.v1.Snapshot
@@ -1262,26 +1364,27 @@ var file_snapshot_proto_depIdxs = []int32{
 	9,  // 3: cdn.snapshot.v1.Update.purge_reset:type_name -> cdn.snapshot.v1.PurgeReset
 	10, // 4: cdn.snapshot.v1.Update.members:type_name -> cdn.snapshot.v1.Members
 	12, // 5: cdn.snapshot.v1.Update.routing:type_name -> cdn.snapshot.v1.Routing
-	3,  // 6: cdn.snapshot.v1.Snapshot.domains:type_name -> cdn.snapshot.v1.Domain
-	7,  // 7: cdn.snapshot.v1.Snapshot.certificates:type_name -> cdn.snapshot.v1.Certificate
-	3,  // 8: cdn.snapshot.v1.Delta.upserted_domains:type_name -> cdn.snapshot.v1.Domain
-	7,  // 9: cdn.snapshot.v1.Delta.upserted_certificates:type_name -> cdn.snapshot.v1.Certificate
-	4,  // 10: cdn.snapshot.v1.Domain.origin:type_name -> cdn.snapshot.v1.Origin
-	5,  // 11: cdn.snapshot.v1.Domain.cache:type_name -> cdn.snapshot.v1.Cache
-	6,  // 12: cdn.snapshot.v1.Domain.rules:type_name -> cdn.snapshot.v1.Rule
-	15, // 13: cdn.snapshot.v1.Rule.config:type_name -> google.protobuf.Struct
-	16, // 14: cdn.snapshot.v1.Purge.at:type_name -> google.protobuf.Timestamp
-	11, // 15: cdn.snapshot.v1.Members.members:type_name -> cdn.snapshot.v1.Member
-	12, // 16: cdn.snapshot.v1.Status.routing:type_name -> cdn.snapshot.v1.Routing
-	0,  // 17: cdn.snapshot.v1.Edge.Sync:input_type -> cdn.snapshot.v1.Update
-	14, // 18: cdn.snapshot.v1.Distributor.Subscribe:input_type -> cdn.snapshot.v1.AgentReport
-	13, // 19: cdn.snapshot.v1.Edge.Sync:output_type -> cdn.snapshot.v1.Status
-	0,  // 20: cdn.snapshot.v1.Distributor.Subscribe:output_type -> cdn.snapshot.v1.Update
-	19, // [19:21] is the sub-list for method output_type
-	17, // [17:19] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	13, // 6: cdn.snapshot.v1.Update.mesh:type_name -> cdn.snapshot.v1.Mesh
+	3,  // 7: cdn.snapshot.v1.Snapshot.domains:type_name -> cdn.snapshot.v1.Domain
+	7,  // 8: cdn.snapshot.v1.Snapshot.certificates:type_name -> cdn.snapshot.v1.Certificate
+	3,  // 9: cdn.snapshot.v1.Delta.upserted_domains:type_name -> cdn.snapshot.v1.Domain
+	7,  // 10: cdn.snapshot.v1.Delta.upserted_certificates:type_name -> cdn.snapshot.v1.Certificate
+	4,  // 11: cdn.snapshot.v1.Domain.origin:type_name -> cdn.snapshot.v1.Origin
+	5,  // 12: cdn.snapshot.v1.Domain.cache:type_name -> cdn.snapshot.v1.Cache
+	6,  // 13: cdn.snapshot.v1.Domain.rules:type_name -> cdn.snapshot.v1.Rule
+	16, // 14: cdn.snapshot.v1.Rule.config:type_name -> google.protobuf.Struct
+	17, // 15: cdn.snapshot.v1.Purge.at:type_name -> google.protobuf.Timestamp
+	11, // 16: cdn.snapshot.v1.Members.members:type_name -> cdn.snapshot.v1.Member
+	12, // 17: cdn.snapshot.v1.Status.routing:type_name -> cdn.snapshot.v1.Routing
+	0,  // 18: cdn.snapshot.v1.Edge.Sync:input_type -> cdn.snapshot.v1.Update
+	15, // 19: cdn.snapshot.v1.Distributor.Subscribe:input_type -> cdn.snapshot.v1.AgentReport
+	14, // 20: cdn.snapshot.v1.Edge.Sync:output_type -> cdn.snapshot.v1.Status
+	0,  // 21: cdn.snapshot.v1.Distributor.Subscribe:output_type -> cdn.snapshot.v1.Update
+	20, // [20:22] is the sub-list for method output_type
+	18, // [18:20] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_snapshot_proto_init() }
@@ -1296,6 +1399,7 @@ func file_snapshot_proto_init() {
 		(*Update_PurgeReset)(nil),
 		(*Update_Members)(nil),
 		(*Update_Routing)(nil),
+		(*Update_Mesh)(nil),
 	}
 	file_snapshot_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
@@ -1304,7 +1408,7 @@ func file_snapshot_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_snapshot_proto_rawDesc), len(file_snapshot_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

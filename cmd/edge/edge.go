@@ -57,9 +57,9 @@ func main() {
 	} else {
 		peerRing := ring.New()
 		edgeStore.OnMembers = peerRing.Update
-		edgeCache = cache.NewStage(cacheStore, peer.NewClient(cfg.Edge.PeerKey, peerRing))
+		edgeCache = cache.NewStage(cacheStore, peer.NewClient(edgeStore.Mesh, peerRing))
 
-		peerServer, edgeStore.PeerAddr, err = peer.NewServer(cfg.Edge, func(c *filters.Context, site *store.Site) {
+		peerServer, edgeStore.PeerAddr, err = peer.NewServer(cfg.Edge, edgeStore.Mesh, func(c *filters.Context, site *store.Site) {
 			edgeCache.HandleOwner(c, site, func(c *filters.Context) { site.Proxy.ServeHTTP(c.Writer, c.Request) })
 		})
 		if err != nil {
@@ -67,7 +67,7 @@ func main() {
 		}
 		go func() {
 			log.WithFields(log.Fields{"addr": peerServer.Addr}).Info("Peer listening")
-			if err := peerServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := peerServer.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				log.WithError(err).Fatal("Peer server failed")
 			}
 		}()

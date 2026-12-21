@@ -3,6 +3,7 @@ package store
 import (
 	"cdn/pkg/config"
 	"cdn/pkg/filters"
+	"cdn/pkg/mesh"
 	"cdn/pkg/netguard"
 	"cdn/pkg/snapshot/snapshotv1"
 	"context"
@@ -28,6 +29,7 @@ type Store struct {
 	statePath   string
 	purgePath   string
 	routingPath string
+	meshPath    string
 	keys        []*fernet.Key
 
 	mu           sync.Mutex
@@ -40,6 +42,7 @@ type Store struct {
 	changed      chan struct{}
 
 	PeerAddr  string
+	Mesh      *mesh.Node
 	OnPurge   func(site *Site, p Purge)
 	OnWipe    func()
 	OnMembers func(m *snapshotv1.Members)
@@ -52,6 +55,8 @@ func NewStore(cfg config.Edge) *Store {
 		socketPath:  cfg.SocketPath,
 		purgePath:   filepath.Join(cfg.StateDir, "purge"),
 		routingPath: filepath.Join(cfg.StateDir, "routing.pb"),
+		meshPath:    filepath.Join(cfg.StateDir, "mesh.json"),
+		Mesh:        mesh.NewNode(),
 		domains:     map[string]*snapshotv1.Domain{},
 		certs:       map[string]*snapshotv1.Certificate{},
 		changed:     make(chan struct{}, 1),
@@ -73,6 +78,11 @@ func NewStore(cfg config.Edge) *Store {
 // Drain marks the edge as not ready and tells the agent, so other nodes stop forwarding to it.
 func (s *Store) Drain() {
 	draining.Store(true)
+	s.notify()
+}
+
+// notify sends the agent a fresh status.
+func (s *Store) notify() {
 	select {
 	case s.changed <- struct{}{}:
 	default:
@@ -82,8 +92,10 @@ func (s *Store) Drain() {
 func (s *Store) Start() {
 	s.loadPurge()
 	s.loadRouting()
+	s.loadMesh()
 	s.loadState()
 	go s.saveLoop()
+	go s.Mesh.Watch(s.notify)
 	go s.serve()
 }
 

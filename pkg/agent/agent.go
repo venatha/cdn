@@ -270,6 +270,8 @@ func logUpdate(update *snapshotv1.Update) {
 		log.WithFields(log.Fields{"members": len(update.GetMembers().Members)}).Info("Received members")
 	case update.GetRouting() != nil:
 		log.WithFields(log.Fields{"prefixes": len(update.GetRouting().Prefixes)}).Info("Received routing")
+	case update.GetMesh() != nil:
+		log.WithFields(log.Fields{"certificate": len(update.GetMesh().CertPem) > 0}).Info("Received mesh certificate")
 	}
 }
 
@@ -307,18 +309,24 @@ func (a *Agent) setStatus(st *snapshotv1.Status) {
 	}
 }
 
+// report describes the edge for the distributor. The peer address is left out until the edge has a mesh certificate,
+// which keeps it out of the ring.
 func (a *Agent) report() *snapshotv1.AgentReport {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	st := a.status
-	return &snapshotv1.AgentReport{
+	r := &snapshotv1.AgentReport{
 		Node:           a.node,
 		AppliedVersion: st.GetAppliedVersion(),
 		AppliedPurge:   st.GetAppliedPurge(),
 		Ready:          st.GetReady(),
 		Error:          st.GetError(),
-		PeerAddr:       st.GetPeerAddr(),
+		Csr:            st.GetCsr(),
 	}
+	if st.GetMeshReady() {
+		r.PeerAddr = st.GetPeerAddr()
+	}
+	return r
 }
 
 func (a *Agent) watchRoutes() {

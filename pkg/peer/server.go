@@ -3,9 +3,9 @@ package peer
 import (
 	"cdn/pkg/config"
 	"cdn/pkg/filters"
+	"cdn/pkg/mesh"
 	"cdn/pkg/recorder"
 	"cdn/pkg/store"
-	"crypto/subtle"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	headerKey    = "X-Cdn-Peer-Key"
 	headerClient = "X-Cdn-Client-Addr"
 
 	HeaderCache      = "X-Cdn-Cache"
@@ -28,15 +27,12 @@ const (
 )
 
 type Server struct {
-	key   []byte
 	serve func(c *filters.Context, site *store.Site)
 }
 
 // NewServer returns the peer listener bound to this node's address in peer_network, and that address for other nodes to dial.
-func NewServer(cfg config.Edge, serve func(c *filters.Context, site *store.Site)) (*http.Server, string, error) {
-	if cfg.PeerKey == "" {
-		return nil, "", fmt.Errorf("peer_key is required with peer_network")
-	}
+// Peers authenticate with mesh certificates for this region.
+func NewServer(cfg config.Edge, node *mesh.Node, serve func(c *filters.Context, site *store.Site)) (*http.Server, string, error) {
 	ip, err := localIP(cfg.PeerNetwork)
 	if err != nil {
 		return nil, "", err
@@ -49,10 +45,11 @@ func NewServer(cfg config.Edge, serve func(c *filters.Context, site *store.Site)
 
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
-	protocols.SetUnencryptedHTTP2(true)
+	protocols.SetHTTP2(true)
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           &Server{key: []byte(cfg.PeerKey), serve: serve},
+		Handler:           &Server{serve: serve},
+		TLSConfig:         node.ServerTLS(),
 		Protocols:         &protocols,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
@@ -78,10 +75,6 @@ func localIP(network string) (net.IP, error) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get(headerKey)), s.key) != 1 {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
 	if store.Draining() {
 		http.Error(w, "draining", http.StatusMisdirectedRequest)
 		return
@@ -92,7 +85,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Header.Del(headerKey)
 	if client := r.Header.Get(headerClient); client != "" {
 		r.RemoteAddr = client
 	}

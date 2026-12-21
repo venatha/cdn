@@ -89,6 +89,8 @@ func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 		case *snapshotv1.Update_Routing:
 			s.saveRouting(v.Routing)
 			log.WithFields(log.Fields{"prefixes": len(v.Routing.Prefixes), "communities": len(v.Routing.Communities)}).Info("Routing updated")
+		case *snapshotv1.Update_Mesh:
+			s.applyMesh(v.Mesh)
 		case *snapshotv1.Update_Purge:
 			s.applyPurge(v.Purge)
 		case *snapshotv1.Update_PurgeReset:
@@ -115,6 +117,8 @@ func (s *Store) status(err error) *snapshotv1.Status {
 		Ready:          ready.Load() && !draining.Load(),
 		PeerAddr:       s.PeerAddr,
 		Routing:        s.routing,
+		Csr:            s.Mesh.Csr(),
+		MeshReady:      s.Mesh.Ready(),
 	}
 	if err != nil {
 		st.Error = err.Error()

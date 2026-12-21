@@ -1,7 +1,9 @@
 package distributor
 
 import (
+	"bytes"
 	"cdn/pkg/database"
+	"cdn/pkg/mesh"
 	"cdn/pkg/snapshot/snapshotv1"
 	"crypto/tls"
 	"maps"
@@ -46,12 +48,17 @@ func (d *Distributor) compile() error {
 	if cert := d.loadDefaultCert(); cert != nil {
 		certs[defaultCertName] = cert
 	}
+	ca := d.loadCA()
 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
 	if !maps.Equal(d.canary, data.CanaryRegions) {
 		d.canary = data.CanaryRegions
+		d.wakeLocked()
+	}
+	if ca != nil && (d.ca == nil || !bytes.Equal(ca.Bundle(), d.ca.Bundle())) {
+		d.ca = ca
 		d.wakeLocked()
 	}
 	if d.communities == nil || !slices.Equal(d.prefixes, data.Prefixes) || !maps.EqualFunc(d.communities, data.Communities, slices.Equal) {
@@ -125,6 +132,19 @@ func (d *Distributor) loadDefaultCert() *snapshotv1.Certificate {
 		}).WithError(err).Error("Failed to load default certificate")
 	}
 	return d.defaultCert
+}
+
+// loadCA reads the mesh CA files, keeping the previous CA if they are unreadable.
+func (d *Distributor) loadCA() *mesh.CA {
+	if d.cfg.CaCertFile == "" {
+		return nil
+	}
+	ca, err := mesh.LoadCA(d.cfg.CaCertFile, d.cfg.CaKeyFile)
+	if err != nil {
+		log.WithFields(log.Fields{"cert_file": d.cfg.CaCertFile, "key_file": d.cfg.CaKeyFile}).WithError(err).Error("Failed to load mesh CA")
+		return nil
+	}
+	return ca
 }
 
 func domainFor(dom database.Domain, regions []string) *snapshotv1.Domain {
