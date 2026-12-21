@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,7 @@ const (
 	fillStreaming
 	fillPass
 	fillRevalidated
+	fillChanged
 )
 
 type fill struct {
@@ -49,23 +51,32 @@ type fill struct {
 	proxyHeader http.Header
 	purged      atomic.Bool
 
+	// A chunk fill fetches bytes rangeStart to rangeEnd of a chunked object.
+	chunk      bool
+	rangeStart int64
+	rangeEnd   int64
+
 	mu     sync.Mutex
 	cond   *sync.Cond
 	state  fillState
 	status int
 	header http.Header
 	length int64
-	vary   []string
-	entry  *entry
-	pr     *io.PipeReader
-	pw     *io.PipeWriter
-	buf    []byte
-	file   *os.File
-	offset int64
-	size   int64
-	done   bool
-	failed bool
-	refs   int
+	// total is set when the range probe found an object larger than one chunk.
+	total int64
+	// partial means the origin sent part of an object that can't be stored in chunks, so clients fetch it themselves.
+	partial bool
+	vary    []string
+	entry   *entry
+	pr      *io.PipeReader
+	pw      *io.PipeWriter
+	buf     []byte
+	file    *os.File
+	offset  int64
+	size    int64
+	done    bool
+	failed  bool
+	refs    int
 }
 
 func (c *Cache) newFill(fillKey, base, key string, site *store.Site, req *http.Request, stale *Object, background bool) *fill {
@@ -163,6 +174,22 @@ func (f *fill) WriteHeader(status int) {
 	f.length = contentLength(f.header)
 	f.vary, _ = parseVary(f.header)
 
+	if f.chunk {
+		if !f.chunkMatchesLocked() {
+			f.state = fillChanged
+			if status >= 500 {
+				f.state = fillStreaming
+			}
+			f.cond.Broadcast()
+			f.mu.Unlock()
+			f.cancel()
+			return
+		}
+		status = f.wholeLocked(f.rangeEnd - f.rangeStart + 1)
+	} else if status == http.StatusPartialContent {
+		status = f.probedLocked()
+	}
+
 	if status == http.StatusNotModified && f.stale != nil {
 		f.header = mergeHeader(f.stale.Header, f.header)
 		f.state = fillRevalidated
@@ -177,6 +204,19 @@ func (f *fill) WriteHeader(status int) {
 	p := evaluate(f.req, status, f.header, f.cfg)
 	inMemory := f.length >= 0 && f.length <= memoryObjectMax
 	switch {
+	case f.chunk:
+		f.state = fillStreaming
+		if p.cacheable {
+			f.entry = f.newEntry(p)
+		}
+	case f.total > 0 && (!p.cacheable || validator(f.header) == "" || f.total > f.c.cfg.MaxObjectBytes):
+		f.state, f.partial = fillPass, true
+	case f.total > 0:
+		f.state = fillStreaming
+		f.entry = f.newEntry(p)
+		f.entry.length = f.total
+	case f.partial:
+		f.state = fillPass
 	case p.cacheable && f.length <= f.c.cfg.MaxObjectBytes && (f.disk != nil || inMemory):
 		f.state = fillStreaming
 		f.entry = f.newEntry(p)
@@ -188,7 +228,7 @@ func (f *fill) WriteHeader(status int) {
 			f.pr, f.pw = io.Pipe()
 		}
 	}
-	state := f.state
+	state, partial := f.state, f.partial
 	f.cond.Broadcast()
 	f.mu.Unlock()
 
@@ -197,10 +237,63 @@ func (f *fill) WriteHeader(status int) {
 		if f.stale != nil {
 			f.c.removeKey(f.key)
 		}
-		if f.background {
+		if f.background || partial {
 			f.cancel()
 		}
 	}
+}
+
+// probedLocked turns the response to the range probe into a whole object, or the first chunk of a larger one.
+func (f *fill) probedLocked() int {
+	start, end, total, ok := parseContentRange(f.header.Get("Content-Range"))
+	if !ok || start != 0 {
+		f.partial = true
+		return f.status
+	}
+	if end+1 < total {
+		f.total = total
+	}
+	status := f.wholeLocked(end + 1)
+	f.header.Set("Content-Length", strconv.FormatInt(total, 10))
+	return status
+}
+
+// wholeLocked treats a 206 as a 200 of length bytes.
+func (f *fill) wholeLocked(length int64) int {
+	f.status, f.length = http.StatusOK, length
+	f.header.Del("Content-Range")
+	f.header.Set("Content-Length", strconv.FormatInt(length, 10))
+	return http.StatusOK
+}
+
+func (f *fill) chunkMatchesLocked() bool {
+	if f.status != http.StatusPartialContent {
+		return false
+	}
+	start, end, total, ok := parseContentRange(f.header.Get("Content-Range"))
+	return ok && start == f.rangeStart && end == f.rangeEnd && total >= end+1
+}
+
+func parseContentRange(v string) (int64, int64, int64, bool) {
+	spec, ok := strings.CutPrefix(v, "bytes ")
+	if !ok {
+		return 0, 0, 0, false
+	}
+	rng, size, ok := strings.Cut(spec, "/")
+	if !ok {
+		return 0, 0, 0, false
+	}
+	first, last, ok := strings.Cut(rng, "-")
+	if !ok {
+		return 0, 0, 0, false
+	}
+	start, err1 := strconv.ParseInt(first, 10, 64)
+	end, err2 := strconv.ParseInt(last, 10, 64)
+	total, err3 := strconv.ParseInt(size, 10, 64)
+	if err1 != nil || err2 != nil || err3 != nil || start > end || end >= total {
+		return 0, 0, 0, false
+	}
+	return start, end, total, true
 }
 
 func (f *fill) newEntry(p policy) *entry {
@@ -247,7 +340,11 @@ func (f *fill) Write(b []byte) (int, error) {
 		return 0, errFillFailed
 	}
 
-	if f.file == nil && f.size+int64(len(b)) <= memoryObjectMax {
+	limit := int64(memoryObjectMax)
+	if f.chunk || f.total > 0 {
+		limit = chunkSize
+	}
+	if f.file == nil && f.size+int64(len(b)) <= limit {
 		f.buf = append(f.buf, b...)
 		f.size += int64(len(b))
 		f.cond.Broadcast()
@@ -335,6 +432,8 @@ func (f *fill) finish(failed bool) {
 		result = "revalidated"
 	case f.state == fillPass:
 		result = "pass"
+	case f.state == fillChanged:
+		result = "changed"
 	case f.failed:
 		result = "error"
 	}
@@ -434,13 +533,18 @@ func (c *Cache) storeFill(f *fill) bool {
 
 	name := fileName(e.key, e.storedAt)
 	if f.file == nil {
-		e.header, e.body = f.header, f.buf
+		if f.size <= memoryObjectMax {
+			e.header, e.body = f.header, f.buf
+		}
 		if toDisk && d != nil {
 			if err := writeFile(d, name, metaFor(e, f.header), f.buf); err != nil {
 				c.diskError(d, e.key, err)
 			} else {
 				e.disk, e.file = d, name
 			}
+		}
+		if e.body == nil && e.file == "" {
+			return false
 		}
 	} else {
 		if !toDisk {

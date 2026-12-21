@@ -23,6 +23,7 @@ type entry struct {
 	maxBytes int64
 	status   int
 	size     int64
+	length   int64
 	storedAt time.Time
 	expires  time.Time
 
@@ -40,6 +41,7 @@ type entry struct {
 	file   string
 
 	promoting  bool
+	hot        bool
 	memElem    *list.Element
 	diskElem   *list.Element
 	domainElem *list.Element
@@ -73,6 +75,9 @@ type Object struct {
 	File   *os.File
 	Offset int64
 	Size   int64
+
+	// Length is the full object length when the object is stored in chunks; Size is then the length of chunk 0.
+	Length int64
 }
 
 func (o *Object) Close() {
@@ -96,6 +101,8 @@ type Cache struct {
 	fillMu sync.Mutex
 	fills  map[string]*fill
 	pass   map[string]time.Time
+
+	hot hotKeys
 }
 
 func New(cfg config.Cache) *Cache {
@@ -107,6 +114,7 @@ func New(cfg config.Cache) *Cache {
 		seen:    map[string]*use{},
 		fills:   map[string]*fill{},
 		pass:    map[string]time.Time{},
+		hot:     hotKeys{uses: map[string]*use{}},
 	}
 	for _, path := range cfg.Disks {
 		c.disks = append(c.disks, &disk{path: filepath.Clean(path), lru: list.New()})
@@ -147,7 +155,7 @@ func (c *Cache) Lookup(base string, r *http.Request) (*Object, string) {
 		obj.Header, obj.Body = e.header, e.body
 
 		var d *disk
-		if !e.onDisk() && !e.promoting && c.trackUseLocked(base) >= c.cfg.DiskMinUses {
+		if !e.onDisk() && !e.promoting && !e.hot && c.trackUseLocked(base) >= c.cfg.DiskMinUses {
 			d = c.pickDiskLocked(e.baseKey)
 		}
 		var meta fileMeta
@@ -187,6 +195,7 @@ func objectFor(e *entry) *Object {
 		Sie:            e.sie,
 		MustRevalidate: e.mustRevalidate,
 		Size:           e.size,
+		Length:         e.length,
 	}
 }
 
@@ -234,6 +243,7 @@ func (c *Cache) refresh(f *fill, header http.Header, p policy) {
 	e.expires = f.started.Add(p.ttl)
 	e.etag, e.lastModified = header.Get("ETag"), header.Get("Last-Modified")
 	e.swr, e.sie, e.mustRevalidate = p.swr, p.sie, p.mustRevalidate
+	e.hot = false
 	if e.inMemory() {
 		e.header = header
 	}

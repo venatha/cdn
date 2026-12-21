@@ -33,12 +33,17 @@ var (
 
 	metricCacheFills = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "edge_cache_fills_total",
-		Help: "Origin fills. result is stored, revalidated, not_stored, pass or error.",
+		Help: "Origin fills. result is stored, revalidated, not_stored, pass, changed or error.",
 	}, []string{"result"})
 
 	metricCacheCollapsed = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "edge_cache_collapsed_total",
 		Help: "Requests that joined a fill already in progress instead of going to the origin.",
+	})
+
+	metricCacheHotCopies = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "edge_cache_hot_copies_total",
+		Help: "Copies of busy objects owned by another node kept in RAM on this node.",
 	})
 
 	metricCachePurged = promauto.NewCounter(prometheus.CounterOpts{

@@ -9,13 +9,22 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 )
 
 const (
 	headerKey    = "X-Cdn-Peer-Key"
 	headerClient = "X-Cdn-Client-Addr"
-	headerCache  = "X-Cdn-Cache"
+
+	HeaderCache      = "X-Cdn-Cache"
+	HeaderTtl        = "X-Cdn-Ttl"
+	HeaderLength     = "X-Cdn-Length"
+	HeaderObject     = "X-Cdn-Object"
+	HeaderValidator  = "X-Cdn-Validator"
+	HeaderChunk      = "X-Cdn-Chunk"
+	HeaderOffset     = "X-Cdn-Offset"
+	HeaderInvalidate = "X-Cdn-Invalidate"
 )
 
 type Server struct {
@@ -97,7 +106,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		RequestId: r.Header.Get("X-Request-Id"),
 	}
 	c.Writer = recorder.NewRecorder(w, c, func(c *filters.Context) {
-		c.Response.Header.Set(headerCache, c.CacheStatus)
+		c.Response.Header.Set(HeaderCache, c.CacheStatus)
+		if ttl, ok := c.Get("cache_ttl"); ok {
+			c.Response.Header.Set(HeaderTtl, strconv.FormatInt(int64(ttl.(time.Duration)/time.Second), 10))
+		}
 	})
 	s.serve(c, site)
 }

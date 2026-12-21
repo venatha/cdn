@@ -33,6 +33,7 @@ type fileMeta struct {
 	Sie            time.Duration `json:"sie"`
 	MustRevalidate bool          `json:"must_revalidate"`
 	Vary           []string      `json:"vary"`
+	Length         int64         `json:"length,omitempty"`
 }
 
 func metaFor(e *entry, header http.Header) fileMeta {
@@ -48,6 +49,7 @@ func metaFor(e *entry, header http.Header) fileMeta {
 		Sie:            e.sie,
 		MustRevalidate: e.mustRevalidate,
 		Vary:           e.vary,
+		Length:         e.length,
 	}
 }
 
@@ -196,6 +198,7 @@ func loadEntry(path string) (*entry, error) {
 		sie:            meta.Sie,
 		mustRevalidate: meta.MustRevalidate,
 		vary:           meta.Vary,
+		length:         meta.Length,
 		file:           filepath.Base(path),
 	}, nil
 }

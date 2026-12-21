@@ -2,35 +2,51 @@ package cache
 
 import (
 	"cdn/pkg/filters"
+	"cdn/pkg/peer"
 	"cdn/pkg/store"
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	log "github.com/sirupsen/logrus"
 )
 
 type Stage struct {
-	cache   *Cache
-	forward func(c *filters.Context, key string) bool
+	cache *Cache
+	peers *peer.Client
 }
 
-// NewStage takes forward, which serves the request from the key's owner and returns false when this node owns it. It may be nil.
-func NewStage(c *Cache, forward func(c *filters.Context, key string) bool) *Stage {
-	return &Stage{cache: c, forward: forward}
+// NewStage takes the peer client used to reach each key's owner, nil when this node serves every key.
+func NewStage(c *Cache, peers *peer.Client) *Stage {
+	return &Stage{cache: c, peers: peers}
 }
 
 func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.HandlerFunc) {
-	s.handle(c, site, next, s.forward != nil)
+	s.handle(c, site, next, false)
 }
 
 // HandleOwner serves a request forwarded by another node without forwarding it again.
 func (s *Stage) HandleOwner(c *filters.Context, site *store.Site, next filters.HandlerFunc) {
-	s.handle(c, site, next, false)
+	h := c.Request.Header
+	switch {
+	case h.Get(peer.HeaderChunk) != "":
+		s.serveChunkRequest(c, site)
+	case h.Get(peer.HeaderInvalidate) != "":
+		s.cache.removeKey(h.Get(peer.HeaderInvalidate))
+		c.CacheStatus = "purged"
+		c.Writer.WriteHeader(http.StatusNoContent)
+	default:
+		s.handle(c, site, next, true)
+	}
 }
 
-func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.HandlerFunc, forward bool) {
+// handle serves the request from the cache. fromPeer is set for requests forwarded by another node, which are never forwarded again
+// and get chunked objects back as headers plus chunk 0.
+func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.HandlerFunc, fromPeer bool) {
 	cfg := site.Config.Cache
 	r := c.Request
 
@@ -40,8 +56,10 @@ func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.Handle
 		return
 	}
 
+	forward := s.peers != nil && !fromPeer
 	base := buildKey(cfg.Generation, store.NormaliseHost(r.Host), r.URL)
 	c.Set("cache_key", base)
+	hot := forward && r.Method == http.MethodGet && s.cache.hot.hit(base)
 
 	obj, key := s.cache.Lookup(base, r)
 	if obj != nil {
@@ -51,11 +69,12 @@ func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.Handle
 	now := time.Now()
 	if obj != nil && now.Before(obj.Expires) {
 		c.CacheStatus = "hit"
-		_ = serveObject(c.Writer, r, obj)
+		c.Set("cache_ttl", time.Until(obj.Expires))
+		s.serveEntry(c, site, base, key, obj, fromPeer)
 		return
 	}
 
-	if forward && s.forward(c, base) {
+	if forward && s.forwardTo(c, site, base, hot && r.Header.Get("Range") == "") {
 		return
 	}
 
@@ -70,7 +89,7 @@ func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.Handle
 		c.CacheStatus = "updating"
 		f, _ := s.startFill(site, base, key, r, obj, true)
 		f.release()
-		_ = serveObject(c.Writer, r, obj)
+		s.serveEntry(c, site, base, key, obj, fromPeer)
 		return
 	}
 
@@ -94,13 +113,13 @@ func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.Handle
 		}
 		fresh := *obj
 		fresh.Header, fresh.StoredAt = f.header, f.started
-		_ = serveObject(c.Writer, r, &fresh)
+		s.serveEntry(c, site, base, key, &fresh, fromPeer)
 		return
 	case f.isError() && obj != nil && now.Before(obj.Expires.Add(sie)):
 		c.CacheStatus = "stale"
-		_ = serveObject(c.Writer, r, obj)
+		s.serveEntry(c, site, base, key, obj, fromPeer)
 		return
-	case state == fillPass && leader:
+	case state == fillPass && leader && !f.partial:
 		c.CacheStatus = "bypass"
 		if err := servePass(c.Writer, f); errors.Is(err, errFillFailed) {
 			panic(http.ErrAbortHandler)
@@ -112,15 +131,43 @@ func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.Handle
 		return
 	}
 
+	if f.total > 0 {
+		m := manifest{base: base, key: f.entry.key, header: f.header, storedAt: f.started, length: f.total, validator: validator(f.header)}
+		first := &fillReader{f: f}
+		if fromPeer {
+			sendManifest(c, m, first)
+		} else {
+			s.serveChunked(c, site, m, io.NopCloser(first))
+		}
+		return
+	}
+
 	if err := serveFill(c.Writer, r, f); errors.Is(err, errFillFailed) {
 		panic(http.ErrAbortHandler)
 	}
+}
+
+// serveEntry serves a stored object, which may be the manifest and chunk 0 of a chunked object.
+func (s *Stage) serveEntry(c *filters.Context, site *store.Site, base, key string, obj *Object, fromPeer bool) {
+	if obj.Length == 0 {
+		_ = serveObject(c.Writer, c.Request, obj)
+		return
+	}
+
+	m := manifestOf(base, key, obj)
+	first := objectReader(obj, 0)
+	if fromPeer {
+		sendManifest(c, m, first)
+		return
+	}
+	s.serveChunked(c, site, m, io.NopCloser(first))
 }
 
 func (s *Stage) startFill(site *store.Site, base, key string, r *http.Request, stale *Object, background bool) (*fill, bool) {
 	class := encodingClass(r.Header)
 	req, cancel := fillRequest(r, class, stale)
 
+	req.Header.Set("Range", "bytes=0-"+strconv.Itoa(chunkSize-1))
 	f, leader := s.cache.joinFill(s.cache.newFill(key+"|"+class, base, key, site, req, stale, background))
 	if !leader {
 		cancel()
@@ -157,6 +204,11 @@ func fillRequest(r *http.Request, class string, stale *Object) (*http.Request, c
 	out.Body, out.ContentLength = http.NoBody, 0
 	for _, h := range []string{"Range", "If-Range", "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since"} {
 		out.Header.Del(h)
+	}
+	for h := range out.Header {
+		if strings.HasPrefix(h, "X-Cdn-") {
+			out.Header.Del(h)
+		}
 	}
 
 	out.Header.Set("Accept-Encoding", originEncoding(class))

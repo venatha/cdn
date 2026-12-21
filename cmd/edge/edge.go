@@ -53,7 +53,7 @@ func main() {
 	} else {
 		peerRing := ring.New()
 		edgeStore.OnMembers = peerRing.Update
-		edgeCache = cache.NewStage(cacheStore, peer.NewClient(cfg.Edge.PeerKey, peerRing).Forward)
+		edgeCache = cache.NewStage(cacheStore, peer.NewClient(cfg.Edge.PeerKey, peerRing))
 
 		peerServer, edgeStore.PeerAddr, err = peer.NewServer(cfg.Edge, func(c *filters.Context, site *store.Site) {
 			edgeCache.HandleOwner(c, site, func(c *filters.Context) { site.Proxy.ServeHTTP(c.Writer, c.Request) })
