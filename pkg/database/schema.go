@@ -24,7 +24,13 @@ func (d *Database) CreateSchema() error {
 			unicast_v6 VARCHAR(50) NOT NULL DEFAULT '',
 			is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
 			is_canary BOOLEAN NOT NULL DEFAULT FALSE,
+			bgp_communities TEXT[] NOT NULL DEFAULT '{}',
 			token_hash VARCHAR(64) NOT NULL DEFAULT '',
+			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)`, `
+		CREATE TABLE IF NOT EXISTS anycast_prefixes (
+			id UUID PRIMARY KEY,
+			prefix VARCHAR(50) UNIQUE NOT NULL,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		)`, `
 		CREATE TABLE IF NOT EXISTS zones (
@@ -142,6 +148,8 @@ func (d *Database) CreateSchema() error {
 		CREATE OR REPLACE TRIGGER certificates_config_changed AFTER INSERT OR UPDATE OR DELETE ON certificates
 		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
 		CREATE OR REPLACE TRIGGER regions_config_changed AFTER INSERT OR UPDATE OR DELETE ON regions
+		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
+		CREATE OR REPLACE TRIGGER anycast_prefixes_config_changed AFTER INSERT OR UPDATE OR DELETE ON anycast_prefixes
 		FOR EACH STATEMENT EXECUTE FUNCTION config_changed()`, `
 		CREATE OR REPLACE TRIGGER zones_config_changed AFTER UPDATE OF status ON zones
 		FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION config_changed()`, `

@@ -7,17 +7,24 @@ import (
 )
 
 type Region struct {
-	Id          string    `db:"id"`
-	Code        string    `db:"code"`
-	Name        string    `db:"name"`
-	City        string    `db:"city"`
-	CountryCode string    `db:"country"`
-	UnicastV4   string    `db:"unicast_v4"`
-	UnicastV6   string    `db:"unicast_v6"`
-	IsEnabled   bool      `db:"is_enabled"`
-	IsCanary    bool      `db:"is_canary"`
-	TokenHash   string    `db:"token_hash,omitempty"`
-	CreatedAt   time.Time `db:"created_at,omitempty"`
+	Id             string                 `db:"id"`
+	Code           string                 `db:"code"`
+	Name           string                 `db:"name"`
+	City           string                 `db:"city"`
+	CountryCode    string                 `db:"country"`
+	UnicastV4      string                 `db:"unicast_v4"`
+	UnicastV6      string                 `db:"unicast_v6"`
+	IsEnabled      bool                   `db:"is_enabled"`
+	IsCanary       bool                   `db:"is_canary"`
+	BgpCommunities postgresql.StringArray `db:"bgp_communities"`
+	TokenHash      string                 `db:"token_hash,omitempty"`
+	CreatedAt      time.Time              `db:"created_at,omitempty"`
+}
+
+type AnycastPrefix struct {
+	Id        string    `db:"id"`
+	Prefix    string    `db:"prefix"`
+	CreatedAt time.Time `db:"created_at,omitempty"`
 }
 
 type Zone struct {

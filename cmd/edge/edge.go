@@ -22,7 +22,11 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
-const drainTimeout = 30 * time.Second
+const (
+	// withdrawDelay keeps accepting connections after the agent withdraws the routes, while routers move traffic away.
+	withdrawDelay = 10 * time.Second
+	drainTimeout  = 30 * time.Second
+)
 
 var (
 	edgeCache *cache.Stage
@@ -132,8 +136,11 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
 
-	log.WithFields(log.Fields{"timeout": drainTimeout.String()}).Info("Draining connections")
+	log.WithFields(log.Fields{"delay": withdrawDelay.String()}).Info("Withdrawing routes")
 	edgeStore.Drain()
+	time.Sleep(withdrawDelay)
+
+	log.WithFields(log.Fields{"timeout": drainTimeout.String()}).Info("Draining connections")
 	servers := []*http.Server{httpServer, httpsServer}
 	if peerServer != nil {
 		servers = append(servers, peerServer)

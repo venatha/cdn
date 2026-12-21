@@ -22,6 +22,7 @@ message Update {
     Purge purge = 3;
     PurgeReset purge_reset = 4;
     Members members = 5;
+    Routing routing = 6;
   }
 }
 
@@ -102,12 +103,19 @@ message Member {
   string addr = 2;
 }
 
+// Routing is what the region's nodes announce: the anycast prefixes, with the region's BGP communities.
+message Routing {
+  repeated string prefixes = 1;
+  repeated string communities = 2;
+}
+
 message Status {
   uint64 applied_version = 1;
   bool ready = 2;
   string error = 3;
   uint64 applied_purge = 4;
   string peer_addr = 5;
+  Routing routing = 6;
 }
 
 message AgentReport {

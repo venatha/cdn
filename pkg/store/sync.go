@@ -86,6 +86,9 @@ func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 				s.OnMembers(v.Members)
 			}
 			continue
+		case *snapshotv1.Update_Routing:
+			s.saveRouting(v.Routing)
+			log.WithFields(log.Fields{"prefixes": len(v.Routing.Prefixes), "communities": len(v.Routing.Communities)}).Info("Routing updated")
 		case *snapshotv1.Update_Purge:
 			s.applyPurge(v.Purge)
 		case *snapshotv1.Update_PurgeReset:
@@ -111,6 +114,7 @@ func (s *Store) status(err error) *snapshotv1.Status {
 		AppliedPurge:   s.appliedPurge,
 		Ready:          ready.Load() && !draining.Load(),
 		PeerAddr:       s.PeerAddr,
+		Routing:        s.routing,
 	}
 	if err != nil {
 		st.Error = err.Error()

@@ -3,8 +3,11 @@ package regions
 import (
 	"cdn/pkg/database"
 	"errors"
+	"fmt"
 	"net/netip"
 	"regexp"
+	"strconv"
+	"strings"
 
 	cdnStructs "github.com/m247europe/go-core-libs/structs/cdn"
 )
@@ -39,7 +42,33 @@ func validateRegion(r cdnStructs.RegionRequest) error {
 			return errors.New("unicast_v6 must be an IPv6 address")
 		}
 	}
+	if len(r.BgpCommunities) > 20 {
+		return errors.New("bgp_communities has more than 20 entries")
+	}
+	for _, community := range r.BgpCommunities {
+		if !validCommunity(community) {
+			return fmt.Errorf("bgp_communities: %q must be a standard (65000:100) or large (65000:1:2) community", community)
+		}
+	}
 	return nil
+}
+
+func validCommunity(community string) bool {
+	parts := strings.Split(community, ":")
+	bits := 16
+	switch len(parts) {
+	case 2:
+	case 3:
+		bits = 32
+	default:
+		return false
+	}
+	for _, part := range parts {
+		if _, err := strconv.ParseUint(part, 10, bits); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func regionFor(id string, r cdnStructs.RegionRequest) database.Region {
@@ -53,6 +82,8 @@ func regionFor(id string, r cdnStructs.RegionRequest) database.Region {
 		UnicastV6:   r.UnicastV6,
 		IsEnabled:   r.IsEnabled,
 		IsCanary:    r.IsCanary,
+
+		BgpCommunities: append([]string{}, r.BgpCommunities...),
 	}
 }
 
@@ -68,5 +99,7 @@ func regionResponse(r database.Region) cdnStructs.RegionResponse {
 		IsEnabled:   r.IsEnabled,
 		IsCanary:    r.IsCanary,
 		HasToken:    r.TokenHash != "",
+
+		BgpCommunities: r.BgpCommunities,
 	}
 }

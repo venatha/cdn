@@ -37,6 +37,6 @@ var (
 	})
 	metricUpdatesSent = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "distributor_updates_sent_total",
-		Help: "Updates sent to agents. kind is snapshot, delta, purge, purge_reset or members.",
+		Help: "Updates sent to agents. kind is snapshot, delta, purge, purge_reset, members or routing.",
 	}, []string{"kind"})
 )

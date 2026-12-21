@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cdn/pkg/api/anycastprefixes"
 	"cdn/pkg/api/configversions"
 	"cdn/pkg/api/domains"
 	"cdn/pkg/api/nodes"
@@ -56,6 +57,11 @@ func NewApi(c *config.Config) *Api {
 
 func (a *Api) RegisterRoutes() {
 	regions.New(a).Register(regions.Middleware{
+		Authorize: a.Authorize,
+		StaffOnly: a.StaffOnly,
+	})
+
+	anycastprefixes.New(a).Register(anycastprefixes.Middleware{
 		Authorize: a.Authorize,
 		StaffOnly: a.StaffOnly,
 	})

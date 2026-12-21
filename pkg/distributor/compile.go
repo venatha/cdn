@@ -54,6 +54,10 @@ func (d *Distributor) compile() error {
 		d.canary = data.CanaryRegions
 		d.wakeLocked()
 	}
+	if d.communities == nil || !slices.Equal(d.prefixes, data.Prefixes) || !maps.EqualFunc(d.communities, data.Communities, slices.Equal) {
+		d.prefixes, d.communities = data.Prefixes, data.Communities
+		d.wakeLocked()
+	}
 
 	delta := diff(d.domains, domains, d.certs, certs)
 	if empty(delta) {

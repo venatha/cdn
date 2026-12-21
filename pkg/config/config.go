@@ -52,9 +52,23 @@ type Edge struct {
 
 type Agent struct {
 	SocketPath      string `json:"socket_path"`
+	AdminAddr       string `json:"admin_addr"`
 	DistributorAddr string `json:"distributor_addr"`
 	Token           string `json:"token"`
 	NodeName        string `json:"node_name"`
+	Bgp             Bgp    `json:"bgp"`
+}
+
+type Bgp struct {
+	LocalAs   uint32        `json:"local_as"`
+	RouterId  string        `json:"router_id"`
+	Neighbors []BgpNeighbor `json:"neighbors"`
+}
+
+type BgpNeighbor struct {
+	Address  string `json:"address"`
+	PeerAs   uint32 `json:"peer_as"`
+	Password string `json:"password"`
 }
 
 type Cache struct {
@@ -100,6 +114,9 @@ func (c *Config) ApplyDefaults() {
 
 	if c.Agent.SocketPath == "" {
 		c.Agent.SocketPath = "/run/cdn/agent.sock"
+	}
+	if c.Agent.AdminAddr == "" {
+		c.Agent.AdminAddr = ":8083"
 	}
 	if c.Agent.NodeName == "" {
 		c.Agent.NodeName, _ = os.Hostname()

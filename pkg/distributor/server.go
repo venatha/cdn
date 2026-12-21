@@ -28,6 +28,7 @@ type subscriber struct {
 	sent        atomic.Uint64
 	purgeSent   uint64
 	membersSent string
+	routingSent string
 
 	mu       sync.Mutex
 	steps    []step
@@ -170,6 +171,9 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 				return err
 			}
 			if err := d.sendMembers(stream, sub, fields); err != nil {
+				return err
+			}
+			if err := d.sendRouting(stream, sub, fields); err != nil {
 				return err
 			}
 		}

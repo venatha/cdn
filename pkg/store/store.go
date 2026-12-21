@@ -24,14 +24,16 @@ var (
 )
 
 type Store struct {
-	socketPath string
-	statePath  string
-	purgePath  string
-	keys       []*fernet.Key
+	socketPath  string
+	statePath   string
+	purgePath   string
+	routingPath string
+	keys        []*fernet.Key
 
 	mu           sync.Mutex
 	version      uint64
 	appliedPurge uint64
+	routing      *snapshotv1.Routing
 	domains      map[string]*snapshotv1.Domain
 	certs        map[string]*snapshotv1.Certificate
 	dirty        bool
@@ -47,11 +49,12 @@ type Store struct {
 
 func NewStore(cfg config.Edge) *Store {
 	s := &Store{
-		socketPath: cfg.SocketPath,
-		purgePath:  filepath.Join(cfg.StateDir, "purge"),
-		domains:    map[string]*snapshotv1.Domain{},
-		certs:      map[string]*snapshotv1.Certificate{},
-		changed:    make(chan struct{}, 1),
+		socketPath:  cfg.SocketPath,
+		purgePath:   filepath.Join(cfg.StateDir, "purge"),
+		routingPath: filepath.Join(cfg.StateDir, "routing.pb"),
+		domains:     map[string]*snapshotv1.Domain{},
+		certs:       map[string]*snapshotv1.Certificate{},
+		changed:     make(chan struct{}, 1),
 	}
 
 	if cfg.EncryptionKey == "" {
@@ -78,6 +81,7 @@ func (s *Store) Drain() {
 
 func (s *Store) Start() {
 	s.loadPurge()
+	s.loadRouting()
 	s.loadState()
 	go s.saveLoop()
 	go s.serve()

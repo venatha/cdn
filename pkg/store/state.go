@@ -132,6 +132,39 @@ func (s *Store) savePurge(seq uint64) {
 	}
 }
 
+func (s *Store) loadRouting() {
+	data, err := os.ReadFile(s.routingPath)
+	if errors.Is(err, os.ErrNotExist) {
+		log.WithFields(log.Fields{"path": s.routingPath}).Info("No routing recorded")
+		return
+	}
+	routing := &snapshotv1.Routing{}
+	if err == nil {
+		err = proto.Unmarshal(data, routing)
+	}
+	if err != nil {
+		log.WithFields(log.Fields{"path": s.routingPath}).WithError(err).Error("Failed to read routing")
+		return
+	}
+	s.routing = routing
+	log.WithFields(log.Fields{"path": s.routingPath, "prefixes": len(routing.Prefixes)}).Info("Loaded routing")
+}
+
+// saveRouting keeps the routing so the agent can announce after a restart while the distributor is unreachable.
+func (s *Store) saveRouting(routing *snapshotv1.Routing) {
+	s.mu.Lock()
+	s.routing = routing
+	s.mu.Unlock()
+
+	data, err := proto.Marshal(routing)
+	if err == nil {
+		err = writeFile(s.routingPath, data)
+	}
+	if err != nil {
+		log.WithFields(log.Fields{"path": s.routingPath}).WithError(err).Error("Failed to write routing")
+	}
+}
+
 func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

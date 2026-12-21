@@ -15,6 +15,8 @@ type ConfigData struct {
 	Certificates  []Certificate
 	PurgeAllIds   []string
 	CanaryRegions map[string]bool
+	Prefixes      []string
+	Communities   map[string][]string
 }
 
 type ConfigVersion struct {
@@ -42,7 +44,7 @@ func (d *Database) ConfigChanges() (int64, error) {
 
 // LoadConfig reads everything the distributor compiles in one consistent read.
 func (d *Database) LoadConfig() (*ConfigData, error) {
-	data := &ConfigData{RegionCodes: map[string][]string{}, CanaryRegions: map[string]bool{}}
+	data := &ConfigData{RegionCodes: map[string][]string{}, CanaryRegions: map[string]bool{}, Communities: map[string][]string{}}
 	err := d.session.TxContext(context.Background(), func(sess db.Session) error {
 		err := sess.SQL().
 			Select("d.*").
@@ -93,6 +95,22 @@ func (d *Database) LoadConfig() (*ConfigData, error) {
 		}
 		for _, r := range canary {
 			data.CanaryRegions[r.Id] = true
+		}
+
+		var prefixes []AnycastPrefix
+		if err := sess.Collection("anycast_prefixes").Find().OrderBy("prefix").All(&prefixes); err != nil {
+			return err
+		}
+		for _, p := range prefixes {
+			data.Prefixes = append(data.Prefixes, p.Prefix)
+		}
+
+		var regions []Region
+		if err := sess.Collection("regions").Find().Select("id", "bgp_communities").All(&regions); err != nil {
+			return err
+		}
+		for _, r := range regions {
+			data.Communities[r.Id] = r.BgpCommunities
 		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})

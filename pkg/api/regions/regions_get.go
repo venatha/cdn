@@ -46,6 +46,7 @@ func (a *Api) RegionsGet(c *gin.Context) {
 			r.UnicastV6 = ""
 			r.HasToken = false
 			r.IsCanary = false
+			r.BgpCommunities = nil
 		}
 		response.Results = append(response.Results, r)
 	}

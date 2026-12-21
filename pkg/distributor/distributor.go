@@ -46,6 +46,8 @@ type Distributor struct {
 	rolledBack      bool
 	reason          string
 	started         time.Time
+	prefixes        []string
+	communities     map[string][]string
 
 	purgeSeq atomic.Uint64
 	ready    atomic.Bool
