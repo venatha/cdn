@@ -45,6 +45,7 @@ type Distributor struct {
 	halted          bool
 	rolledBack      bool
 	reason          string
+	started         time.Time
 
 	purgeSeq atomic.Uint64
 	ready    atomic.Bool
@@ -103,6 +104,12 @@ func (d *Distributor) Run() {
 	d.purgeSeq.Store(latest)
 	go d.watchPurges()
 	go d.watchRollout()
+	d.started = time.Now()
+	time.AfterFunc(membersGrace, func() {
+		d.mu.RLock()
+		d.wakeLocked()
+		d.mu.RUnlock()
+	})
 	go d.serve()
 	d.ready.Store(true)
 	d.watch()

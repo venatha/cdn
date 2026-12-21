@@ -35,9 +35,12 @@ type Store struct {
 	domains      map[string]*snapshotv1.Domain
 	certs        map[string]*snapshotv1.Certificate
 	dirty        bool
+	changed      chan struct{}
 
-	OnPurge func(site *Site, p Purge)
-	OnWipe  func()
+	PeerAddr  string
+	OnPurge   func(site *Site, p Purge)
+	OnWipe    func()
+	OnMembers func(m *snapshotv1.Members)
 
 	snapshotv1.UnimplementedEdgeServer
 }
@@ -48,6 +51,7 @@ func NewStore(cfg config.Edge) *Store {
 		purgePath:  filepath.Join(cfg.StateDir, "purge"),
 		domains:    map[string]*snapshotv1.Domain{},
 		certs:      map[string]*snapshotv1.Certificate{},
+		changed:    make(chan struct{}, 1),
 	}
 
 	if cfg.EncryptionKey == "" {
@@ -61,6 +65,15 @@ func NewStore(cfg config.Edge) *Store {
 	s.keys = keys
 	s.statePath = filepath.Join(cfg.StateDir, "snapshot.pb")
 	return s
+}
+
+// Drain marks the edge as not ready and tells the agent, so other nodes stop forwarding to it.
+func (s *Store) Drain() {
+	draining.Store(true)
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
 }
 
 func (s *Store) Start() {

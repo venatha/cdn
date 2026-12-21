@@ -22,14 +22,17 @@ import (
 )
 
 type subscriber struct {
-	regionId  string
-	node      string
-	wake      chan struct{}
-	sent      atomic.Uint64
-	purgeSent uint64
+	regionId    string
+	node        string
+	wake        chan struct{}
+	sent        atomic.Uint64
+	purgeSent   uint64
+	membersSent string
 
-	mu    sync.Mutex
-	steps []step
+	mu       sync.Mutex
+	steps    []step
+	peerAddr string
+	ready    bool
 }
 
 type regionKey struct{}
@@ -109,16 +112,18 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 	sub := &subscriber{regionId: region.Id, node: hello.Node, wake: make(chan struct{}, 1), purgeSent: purgeStart}
 	sub.sent.Store(hello.AppliedVersion)
 	sub.record(hello.AppliedVersion, hello.Ready, time.Now())
-	sub.wake <- struct{}{}
+	sub.setMember(hello.PeerAddr, hello.Ready)
 	d.mu.Lock()
 	d.subscribers[sub] = struct{}{}
 	metricAgents.Set(float64(len(d.subscribers)))
 	d.mu.Unlock()
+	d.wakeRegion(sub.regionId)
 	defer func() {
 		d.mu.Lock()
 		delete(d.subscribers, sub)
 		metricAgents.Set(float64(len(d.subscribers)))
 		d.mu.Unlock()
+		d.wakeRegion(sub.regionId)
 		log.WithFields(fields).Info("Agent disconnected")
 	}()
 
@@ -132,6 +137,9 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 			}
 			d.report(region, r)
 			sub.record(r.AppliedVersion, r.Ready, time.Now())
+			if sub.setMember(r.PeerAddr, r.Ready) {
+				d.wakeRegion(sub.regionId)
+			}
 			if r.Error != "" {
 				// The edge kept r.AppliedVersion; the next version is sent from there instead of resending now.
 				sub.sent.Store(r.AppliedVersion)
@@ -159,6 +167,9 @@ func (d *Distributor) Subscribe(stream snapshotv1.Distributor_SubscribeServer) e
 				log.WithFields(fields).WithFields(log.Fields{"kind": kind, "version": version}).Info("Sent config")
 			}
 			if err := d.sendPurges(stream, sub, fields); err != nil {
+				return err
+			}
+			if err := d.sendMembers(stream, sub, fields); err != nil {
 				return err
 			}
 		}

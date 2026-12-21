@@ -31,6 +31,7 @@ type Update struct {
 	//	*Update_Delta
 	//	*Update_Purge
 	//	*Update_PurgeReset
+	//	*Update_Members
 	Update        isUpdate_Update `protobuf_oneof:"update"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -109,6 +110,15 @@ func (x *Update) GetPurgeReset() *PurgeReset {
 	return nil
 }
 
+func (x *Update) GetMembers() *Members {
+	if x != nil {
+		if x, ok := x.Update.(*Update_Members); ok {
+			return x.Members
+		}
+	}
+	return nil
+}
+
 type isUpdate_Update interface {
 	isUpdate_Update()
 }
@@ -129,6 +139,10 @@ type Update_PurgeReset struct {
 	PurgeReset *PurgeReset `protobuf:"bytes,4,opt,name=purge_reset,json=purgeReset,proto3,oneof"`
 }
 
+type Update_Members struct {
+	Members *Members `protobuf:"bytes,5,opt,name=members,proto3,oneof"`
+}
+
 func (*Update_Snapshot) isUpdate_Update() {}
 
 func (*Update_Delta) isUpdate_Update() {}
@@ -136,6 +150,8 @@ func (*Update_Delta) isUpdate_Update() {}
 func (*Update_Purge) isUpdate_Update() {}
 
 func (*Update_PurgeReset) isUpdate_Update() {}
+
+func (*Update_Members) isUpdate_Update() {}
 
 type Snapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -766,19 +782,125 @@ func (x *PurgeReset) GetSeq() uint64 {
 	return 0
 }
 
+// Members lists the ready edge nodes in the region; self is the receiving node's name.
+type Members struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Self          string                 `protobuf:"bytes,1,opt,name=self,proto3" json:"self,omitempty"`
+	Members       []*Member              `protobuf:"bytes,2,rep,name=members,proto3" json:"members,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Members) Reset() {
+	*x = Members{}
+	mi := &file_snapshot_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Members) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Members) ProtoMessage() {}
+
+func (x *Members) ProtoReflect() protoreflect.Message {
+	mi := &file_snapshot_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Members.ProtoReflect.Descriptor instead.
+func (*Members) Descriptor() ([]byte, []int) {
+	return file_snapshot_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Members) GetSelf() string {
+	if x != nil {
+		return x.Self
+	}
+	return ""
+}
+
+func (x *Members) GetMembers() []*Member {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+type Member struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Addr          string                 `protobuf:"bytes,2,opt,name=addr,proto3" json:"addr,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Member) Reset() {
+	*x = Member{}
+	mi := &file_snapshot_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Member) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Member) ProtoMessage() {}
+
+func (x *Member) ProtoReflect() protoreflect.Message {
+	mi := &file_snapshot_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Member.ProtoReflect.Descriptor instead.
+func (*Member) Descriptor() ([]byte, []int) {
+	return file_snapshot_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Member) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Member) GetAddr() string {
+	if x != nil {
+		return x.Addr
+	}
+	return ""
+}
+
 type Status struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	AppliedVersion uint64                 `protobuf:"varint,1,opt,name=applied_version,json=appliedVersion,proto3" json:"applied_version,omitempty"`
 	Ready          bool                   `protobuf:"varint,2,opt,name=ready,proto3" json:"ready,omitempty"`
 	Error          string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
 	AppliedPurge   uint64                 `protobuf:"varint,4,opt,name=applied_purge,json=appliedPurge,proto3" json:"applied_purge,omitempty"`
+	PeerAddr       string                 `protobuf:"bytes,5,opt,name=peer_addr,json=peerAddr,proto3" json:"peer_addr,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Status) Reset() {
 	*x = Status{}
-	mi := &file_snapshot_proto_msgTypes[10]
+	mi := &file_snapshot_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -790,7 +912,7 @@ func (x *Status) String() string {
 func (*Status) ProtoMessage() {}
 
 func (x *Status) ProtoReflect() protoreflect.Message {
-	mi := &file_snapshot_proto_msgTypes[10]
+	mi := &file_snapshot_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -803,7 +925,7 @@ func (x *Status) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Status.ProtoReflect.Descriptor instead.
 func (*Status) Descriptor() ([]byte, []int) {
-	return file_snapshot_proto_rawDescGZIP(), []int{10}
+	return file_snapshot_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Status) GetAppliedVersion() uint64 {
@@ -834,6 +956,13 @@ func (x *Status) GetAppliedPurge() uint64 {
 	return 0
 }
 
+func (x *Status) GetPeerAddr() string {
+	if x != nil {
+		return x.PeerAddr
+	}
+	return ""
+}
+
 type AgentReport struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Node           string                 `protobuf:"bytes,1,opt,name=node,proto3" json:"node,omitempty"`
@@ -841,13 +970,14 @@ type AgentReport struct {
 	Ready          bool                   `protobuf:"varint,3,opt,name=ready,proto3" json:"ready,omitempty"`
 	Error          string                 `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
 	AppliedPurge   uint64                 `protobuf:"varint,5,opt,name=applied_purge,json=appliedPurge,proto3" json:"applied_purge,omitempty"`
+	PeerAddr       string                 `protobuf:"bytes,6,opt,name=peer_addr,json=peerAddr,proto3" json:"peer_addr,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AgentReport) Reset() {
 	*x = AgentReport{}
-	mi := &file_snapshot_proto_msgTypes[11]
+	mi := &file_snapshot_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +989,7 @@ func (x *AgentReport) String() string {
 func (*AgentReport) ProtoMessage() {}
 
 func (x *AgentReport) ProtoReflect() protoreflect.Message {
-	mi := &file_snapshot_proto_msgTypes[11]
+	mi := &file_snapshot_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +1002,7 @@ func (x *AgentReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentReport.ProtoReflect.Descriptor instead.
 func (*AgentReport) Descriptor() ([]byte, []int) {
-	return file_snapshot_proto_rawDescGZIP(), []int{11}
+	return file_snapshot_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *AgentReport) GetNode() string {
@@ -910,17 +1040,25 @@ func (x *AgentReport) GetAppliedPurge() uint64 {
 	return 0
 }
 
+func (x *AgentReport) GetPeerAddr() string {
+	if x != nil {
+		return x.PeerAddr
+	}
+	return ""
+}
+
 var File_snapshot_proto protoreflect.FileDescriptor
 
 const file_snapshot_proto_rawDesc = "" +
 	"\n" +
-	"\x0esnapshot.proto\x12\x0fcdn.snapshot.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xeb\x01\n" +
+	"\x0esnapshot.proto\x12\x0fcdn.snapshot.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa1\x02\n" +
 	"\x06Update\x127\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x19.cdn.snapshot.v1.SnapshotH\x00R\bsnapshot\x12.\n" +
 	"\x05delta\x18\x02 \x01(\v2\x16.cdn.snapshot.v1.DeltaH\x00R\x05delta\x12.\n" +
 	"\x05purge\x18\x03 \x01(\v2\x16.cdn.snapshot.v1.PurgeH\x00R\x05purge\x12>\n" +
 	"\vpurge_reset\x18\x04 \x01(\v2\x1b.cdn.snapshot.v1.PurgeResetH\x00R\n" +
-	"purgeResetB\b\n" +
+	"purgeReset\x124\n" +
+	"\amembers\x18\x05 \x01(\v2\x18.cdn.snapshot.v1.MembersH\x00R\amembersB\b\n" +
 	"\x06update\"\x99\x01\n" +
 	"\bSnapshot\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x121\n" +
@@ -978,18 +1116,26 @@ const file_snapshot_proto_rawDesc = "" +
 	"\x03seq\x18\x06 \x01(\x04R\x03seq\"\x1e\n" +
 	"\n" +
 	"PurgeReset\x12\x10\n" +
-	"\x03seq\x18\x01 \x01(\x04R\x03seq\"\x82\x01\n" +
+	"\x03seq\x18\x01 \x01(\x04R\x03seq\"P\n" +
+	"\aMembers\x12\x12\n" +
+	"\x04self\x18\x01 \x01(\tR\x04self\x121\n" +
+	"\amembers\x18\x02 \x03(\v2\x17.cdn.snapshot.v1.MemberR\amembers\"0\n" +
+	"\x06Member\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04addr\x18\x02 \x01(\tR\x04addr\"\x9f\x01\n" +
 	"\x06Status\x12'\n" +
 	"\x0fapplied_version\x18\x01 \x01(\x04R\x0eappliedVersion\x12\x14\n" +
 	"\x05ready\x18\x02 \x01(\bR\x05ready\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12#\n" +
-	"\rapplied_purge\x18\x04 \x01(\x04R\fappliedPurge\"\x9b\x01\n" +
+	"\rapplied_purge\x18\x04 \x01(\x04R\fappliedPurge\x12\x1b\n" +
+	"\tpeer_addr\x18\x05 \x01(\tR\bpeerAddr\"\xb8\x01\n" +
 	"\vAgentReport\x12\x12\n" +
 	"\x04node\x18\x01 \x01(\tR\x04node\x12'\n" +
 	"\x0fapplied_version\x18\x02 \x01(\x04R\x0eappliedVersion\x12\x14\n" +
 	"\x05ready\x18\x03 \x01(\bR\x05ready\x12\x14\n" +
 	"\x05error\x18\x04 \x01(\tR\x05error\x12#\n" +
-	"\rapplied_purge\x18\x05 \x01(\x04R\fappliedPurge2D\n" +
+	"\rapplied_purge\x18\x05 \x01(\x04R\fappliedPurge\x12\x1b\n" +
+	"\tpeer_addr\x18\x06 \x01(\tR\bpeerAddr2D\n" +
 	"\x04Edge\x12<\n" +
 	"\x04Sync\x12\x17.cdn.snapshot.v1.Update\x1a\x17.cdn.snapshot.v1.Status(\x010\x012U\n" +
 	"\vDistributor\x12F\n" +
@@ -1007,7 +1153,7 @@ func file_snapshot_proto_rawDescGZIP() []byte {
 	return file_snapshot_proto_rawDescData
 }
 
-var file_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_snapshot_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_snapshot_proto_goTypes = []any{
 	(*Update)(nil),                // 0: cdn.snapshot.v1.Update
 	(*Snapshot)(nil),              // 1: cdn.snapshot.v1.Snapshot
@@ -1019,34 +1165,38 @@ var file_snapshot_proto_goTypes = []any{
 	(*Certificate)(nil),           // 7: cdn.snapshot.v1.Certificate
 	(*Purge)(nil),                 // 8: cdn.snapshot.v1.Purge
 	(*PurgeReset)(nil),            // 9: cdn.snapshot.v1.PurgeReset
-	(*Status)(nil),                // 10: cdn.snapshot.v1.Status
-	(*AgentReport)(nil),           // 11: cdn.snapshot.v1.AgentReport
-	(*structpb.Struct)(nil),       // 12: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(*Members)(nil),               // 10: cdn.snapshot.v1.Members
+	(*Member)(nil),                // 11: cdn.snapshot.v1.Member
+	(*Status)(nil),                // 12: cdn.snapshot.v1.Status
+	(*AgentReport)(nil),           // 13: cdn.snapshot.v1.AgentReport
+	(*structpb.Struct)(nil),       // 14: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
 }
 var file_snapshot_proto_depIdxs = []int32{
 	1,  // 0: cdn.snapshot.v1.Update.snapshot:type_name -> cdn.snapshot.v1.Snapshot
 	2,  // 1: cdn.snapshot.v1.Update.delta:type_name -> cdn.snapshot.v1.Delta
 	8,  // 2: cdn.snapshot.v1.Update.purge:type_name -> cdn.snapshot.v1.Purge
 	9,  // 3: cdn.snapshot.v1.Update.purge_reset:type_name -> cdn.snapshot.v1.PurgeReset
-	3,  // 4: cdn.snapshot.v1.Snapshot.domains:type_name -> cdn.snapshot.v1.Domain
-	7,  // 5: cdn.snapshot.v1.Snapshot.certificates:type_name -> cdn.snapshot.v1.Certificate
-	3,  // 6: cdn.snapshot.v1.Delta.upserted_domains:type_name -> cdn.snapshot.v1.Domain
-	7,  // 7: cdn.snapshot.v1.Delta.upserted_certificates:type_name -> cdn.snapshot.v1.Certificate
-	4,  // 8: cdn.snapshot.v1.Domain.origin:type_name -> cdn.snapshot.v1.Origin
-	5,  // 9: cdn.snapshot.v1.Domain.cache:type_name -> cdn.snapshot.v1.Cache
-	6,  // 10: cdn.snapshot.v1.Domain.rules:type_name -> cdn.snapshot.v1.Rule
-	12, // 11: cdn.snapshot.v1.Rule.config:type_name -> google.protobuf.Struct
-	13, // 12: cdn.snapshot.v1.Purge.at:type_name -> google.protobuf.Timestamp
-	0,  // 13: cdn.snapshot.v1.Edge.Sync:input_type -> cdn.snapshot.v1.Update
-	11, // 14: cdn.snapshot.v1.Distributor.Subscribe:input_type -> cdn.snapshot.v1.AgentReport
-	10, // 15: cdn.snapshot.v1.Edge.Sync:output_type -> cdn.snapshot.v1.Status
-	0,  // 16: cdn.snapshot.v1.Distributor.Subscribe:output_type -> cdn.snapshot.v1.Update
-	15, // [15:17] is the sub-list for method output_type
-	13, // [13:15] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	10, // 4: cdn.snapshot.v1.Update.members:type_name -> cdn.snapshot.v1.Members
+	3,  // 5: cdn.snapshot.v1.Snapshot.domains:type_name -> cdn.snapshot.v1.Domain
+	7,  // 6: cdn.snapshot.v1.Snapshot.certificates:type_name -> cdn.snapshot.v1.Certificate
+	3,  // 7: cdn.snapshot.v1.Delta.upserted_domains:type_name -> cdn.snapshot.v1.Domain
+	7,  // 8: cdn.snapshot.v1.Delta.upserted_certificates:type_name -> cdn.snapshot.v1.Certificate
+	4,  // 9: cdn.snapshot.v1.Domain.origin:type_name -> cdn.snapshot.v1.Origin
+	5,  // 10: cdn.snapshot.v1.Domain.cache:type_name -> cdn.snapshot.v1.Cache
+	6,  // 11: cdn.snapshot.v1.Domain.rules:type_name -> cdn.snapshot.v1.Rule
+	14, // 12: cdn.snapshot.v1.Rule.config:type_name -> google.protobuf.Struct
+	15, // 13: cdn.snapshot.v1.Purge.at:type_name -> google.protobuf.Timestamp
+	11, // 14: cdn.snapshot.v1.Members.members:type_name -> cdn.snapshot.v1.Member
+	0,  // 15: cdn.snapshot.v1.Edge.Sync:input_type -> cdn.snapshot.v1.Update
+	13, // 16: cdn.snapshot.v1.Distributor.Subscribe:input_type -> cdn.snapshot.v1.AgentReport
+	12, // 17: cdn.snapshot.v1.Edge.Sync:output_type -> cdn.snapshot.v1.Status
+	0,  // 18: cdn.snapshot.v1.Distributor.Subscribe:output_type -> cdn.snapshot.v1.Update
+	17, // [17:19] is the sub-list for method output_type
+	15, // [15:17] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_snapshot_proto_init() }
@@ -1059,6 +1209,7 @@ func file_snapshot_proto_init() {
 		(*Update_Delta)(nil),
 		(*Update_Purge)(nil),
 		(*Update_PurgeReset)(nil),
+		(*Update_Members)(nil),
 	}
 	file_snapshot_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
@@ -1067,7 +1218,7 @@ func file_snapshot_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_snapshot_proto_rawDesc), len(file_snapshot_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

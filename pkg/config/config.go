@@ -40,6 +40,9 @@ type Edge struct {
 	HttpAddr      string `json:"http_addr"`
 	HttpsAddr     string `json:"https_addr"`
 	AdminAddr     string `json:"admin_addr"`
+	PeerAddr      string `json:"peer_addr"`
+	PeerNetwork   string `json:"peer_network"`
+	PeerKey       string `json:"peer_key"`
 	Pop           string `json:"pop"`
 	SocketPath    string `json:"socket_path"`
 	StateDir      string `json:"state_dir"`
@@ -72,6 +75,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.Edge.AdminAddr == "" {
 		c.Edge.AdminAddr = ":8081"
+	}
+	if c.Edge.PeerAddr == "" {
+		c.Edge.PeerAddr = ":8082"
 	}
 	if c.Edge.SocketPath == "" {
 		c.Edge.SocketPath = "/run/cdn/agent.sock"

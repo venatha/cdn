@@ -12,14 +12,25 @@ import (
 )
 
 type Stage struct {
-	cache *Cache
+	cache   *Cache
+	forward func(c *filters.Context, key string) bool
 }
 
-func NewStage(c *Cache) *Stage {
-	return &Stage{cache: c}
+// NewStage takes forward, which serves the request from the key's owner and returns false when this node owns it. It may be nil.
+func NewStage(c *Cache, forward func(c *filters.Context, key string) bool) *Stage {
+	return &Stage{cache: c, forward: forward}
 }
 
 func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.HandlerFunc) {
+	s.handle(c, site, next, s.forward != nil)
+}
+
+// HandleOwner serves a request forwarded by another node without forwarding it again.
+func (s *Stage) HandleOwner(c *filters.Context, site *store.Site, next filters.HandlerFunc) {
+	s.handle(c, site, next, false)
+}
+
+func (s *Stage) handle(c *filters.Context, site *store.Site, next filters.HandlerFunc, forward bool) {
 	cfg := site.Config.Cache
 	r := c.Request
 
@@ -41,6 +52,10 @@ func (s *Stage) Handle(c *filters.Context, site *store.Site, next filters.Handle
 	if obj != nil && now.Before(obj.Expires) {
 		c.CacheStatus = "hit"
 		_ = serveObject(c.Writer, r, obj)
+		return
+	}
+
+	if forward && s.forward(c, base) {
 		return
 	}
 

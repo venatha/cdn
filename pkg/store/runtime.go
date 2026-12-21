@@ -13,12 +13,17 @@ type Runtime struct {
 }
 
 var (
-	runtime atomic.Value
-	ready   atomic.Bool
+	runtime  atomic.Value
+	ready    atomic.Bool
+	draining atomic.Bool
 )
 
 func Ready() bool {
 	return ready.Load()
+}
+
+func Draining() bool {
+	return draining.Load()
 }
 
 func init() {

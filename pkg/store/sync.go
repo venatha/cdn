@@ -45,18 +45,47 @@ func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 		return err
 	}
 
-	for {
-		u, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return nil
+	updates := make(chan *snapshotv1.Update)
+	errc := make(chan error, 1)
+	go func() {
+		for {
+			u, err := stream.Recv()
+			if err != nil {
+				errc <- err
+				return
+			}
+			select {
+			case updates <- u:
+			case <-stream.Context().Done():
+				return
+			}
 		}
-		if err != nil {
+	}()
+
+	for {
+		var u *snapshotv1.Update
+		select {
+		case err := <-errc:
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
 			log.WithError(err).Warn("Agent disconnected")
 			return err
+		case <-s.changed:
+			if err := stream.Send(s.status(nil)); err != nil {
+				return err
+			}
+			continue
+		case u = <-updates:
 		}
 
 		var applyErr error
 		switch v := u.Update.(type) {
+		case *snapshotv1.Update_Members:
+			if s.OnMembers != nil {
+				s.OnMembers(v.Members)
+			}
+			continue
 		case *snapshotv1.Update_Purge:
 			s.applyPurge(v.Purge)
 		case *snapshotv1.Update_PurgeReset:
@@ -77,7 +106,12 @@ func (s *Store) status(err error) *snapshotv1.Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	st := &snapshotv1.Status{AppliedVersion: s.version, AppliedPurge: s.appliedPurge, Ready: ready.Load()}
+	st := &snapshotv1.Status{
+		AppliedVersion: s.version,
+		AppliedPurge:   s.appliedPurge,
+		Ready:          ready.Load() && !draining.Load(),
+		PeerAddr:       s.PeerAddr,
+	}
 	if err != nil {
 		st.Error = err.Error()
 	}

@@ -21,6 +21,7 @@ message Update {
     Delta delta = 2;
     Purge purge = 3;
     PurgeReset purge_reset = 4;
+    Members members = 5;
   }
 }
 
@@ -90,11 +91,23 @@ message PurgeReset {
   uint64 seq = 1;
 }
 
+// Members lists the ready edge nodes in the region; self is the receiving node's name.
+message Members {
+  string self = 1;
+  repeated Member members = 2;
+}
+
+message Member {
+  string name = 1;
+  string addr = 2;
+}
+
 message Status {
   uint64 applied_version = 1;
   bool ready = 2;
   string error = 3;
   uint64 applied_purge = 4;
+  string peer_addr = 5;
 }
 
 message AgentReport {
@@ -103,4 +116,5 @@ message AgentReport {
   bool ready = 3;
   string error = 4;
   uint64 applied_purge = 5;
+  string peer_addr = 6;
 }

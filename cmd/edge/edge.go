@@ -3,6 +3,9 @@ package main
 import (
 	"cdn/pkg/cache"
 	"cdn/pkg/config"
+	"cdn/pkg/filters"
+	"cdn/pkg/peer"
+	"cdn/pkg/ring"
 	"cdn/pkg/store"
 	"context"
 	"crypto/tls"
@@ -12,7 +15,6 @@ import (
 	"os"
 	"os/signal"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -25,7 +27,6 @@ const drainTimeout = 30 * time.Second
 var (
 	edgeCache *cache.Stage
 	edgePop   string
-	draining  atomic.Bool
 )
 
 func getCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
@@ -43,13 +44,36 @@ func main() {
 
 	edgePop = cfg.Edge.Pop
 	cacheStore := cache.New(cfg.Edge.Cache)
-	edgeCache = cache.NewStage(cacheStore)
+	edgeStore := store.NewStore(cfg.Edge)
+
+	var peerServer *http.Server
+	if cfg.Edge.PeerNetwork == "" {
+		log.Warn("No peer_network set, serving every key from this node")
+		edgeCache = cache.NewStage(cacheStore, nil)
+	} else {
+		peerRing := ring.New()
+		edgeStore.OnMembers = peerRing.Update
+		edgeCache = cache.NewStage(cacheStore, peer.NewClient(cfg.Edge.PeerKey, peerRing).Forward)
+
+		peerServer, edgeStore.PeerAddr, err = peer.NewServer(cfg.Edge, func(c *filters.Context, site *store.Site) {
+			edgeCache.HandleOwner(c, site, func(c *filters.Context) { site.Proxy.ServeHTTP(c.Writer, c.Request) })
+		})
+		if err != nil {
+			log.WithError(err).Fatal("Failed to set up peer listener")
+		}
+		go func() {
+			log.WithFields(log.Fields{"addr": peerServer.Addr}).Info("Peer listening")
+			if err := peerServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.WithError(err).Fatal("Peer server failed")
+			}
+		}()
+	}
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.Handler())
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, _ *http.Request) {
-		if store.Ready() && !draining.Load() {
+		if store.Ready() && !store.Draining() {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -68,7 +92,6 @@ func main() {
 		}
 	}()
 
-	edgeStore := store.NewStore(cfg.Edge)
 	edgeStore.OnPurge = cacheStore.Purge
 	edgeStore.OnWipe = cacheStore.Wipe
 	edgeStore.Start()
@@ -110,8 +133,12 @@ func main() {
 	<-stop
 
 	log.WithFields(log.Fields{"timeout": drainTimeout.String()}).Info("Draining connections")
-	draining.Store(true)
-	drain(httpServer, httpsServer)
+	edgeStore.Drain()
+	servers := []*http.Server{httpServer, httpsServer}
+	if peerServer != nil {
+		servers = append(servers, peerServer)
+	}
+	drain(servers...)
 	edgeStore.SaveState()
 	log.Info("Shut down")
 }

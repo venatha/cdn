@@ -120,6 +120,8 @@ func (a *Agent) sync() error {
 				log.WithFields(log.Fields{"from_version": delta.FromVersion, "version": delta.Version}).Info("Received delta")
 			} else if reset := update.GetPurgeReset(); reset != nil {
 				log.WithFields(log.Fields{"seq": reset.Seq}).Warn("Received purge reset")
+			} else if members := update.GetMembers(); members != nil {
+				log.WithFields(log.Fields{"members": len(members.Members)}).Info("Received members")
 			}
 			if err := edge.Send(update); err != nil {
 				errc <- err
@@ -173,5 +175,6 @@ func (a *Agent) report(st *snapshotv1.Status) *snapshotv1.AgentReport {
 		AppliedPurge:   st.AppliedPurge,
 		Ready:          st.Ready,
 		Error:          st.Error,
+		PeerAddr:       st.PeerAddr,
 	}
 }
