@@ -61,8 +61,10 @@ func (d *Distributor) compile() error {
 		d.ca = ca
 		d.wakeLocked()
 	}
-	routing, regions := regionUpdates(data.Prefixes, data.Regions)
+	d.updateRttLocked()
+	routing, regions := regionUpdates(data.Prefixes, data.Regions, d.rtt)
 	if !maps.EqualFunc(d.routing, routing, protoEqual) || !maps.EqualFunc(d.regions, regions, protoEqual) {
+		logOrderChanges(d.regions, regions)
 		d.routing, d.regions = routing, regions
 		d.wakeLocked()
 	}

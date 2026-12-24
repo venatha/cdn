@@ -54,6 +54,8 @@ func main() {
 		log.WithError(err).Fatal("Invalid mesh_addr")
 	}
 	edgeStore.OnRegions = edgeZones.Update
+	edgeStore.Latency = edgeZones.Latency
+	go edgeZones.Probe()
 
 	var peerServer *http.Server
 	if cfg.Edge.PeerNetwork == "" {

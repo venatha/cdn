@@ -30,6 +30,10 @@ func NewServer(addr string, node *mesh.Node, serve func(c *filters.Context, site
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Host == probeHost && r.URL.Path == probePath {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	site, ok := store.GetRuntime().Site(store.NormaliseHost(r.Host))
 	if !ok {
 		http.Error(w, "unknown domain", http.StatusNotFound)

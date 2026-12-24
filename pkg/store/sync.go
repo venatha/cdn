@@ -39,11 +39,16 @@ func (s *Store) serve() {
 	}
 }
 
+const statusEvery = 30 * time.Second
+
 func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 	log.Info("Agent connected")
 	if err := stream.Send(s.status(nil)); err != nil {
 		return err
 	}
+
+	ticker := time.NewTicker(statusEvery)
+	defer ticker.Stop()
 
 	updates := make(chan *snapshotv1.Update)
 	errc := make(chan error, 1)
@@ -72,6 +77,11 @@ func (s *Store) Sync(stream snapshotv1.Edge_SyncServer) error {
 			log.WithError(err).Warn("Agent disconnected")
 			return err
 		case <-s.changed:
+			if err := stream.Send(s.status(nil)); err != nil {
+				return err
+			}
+			continue
+		case <-ticker.C:
 			if err := stream.Send(s.status(nil)); err != nil {
 				return err
 			}
@@ -122,6 +132,9 @@ func (s *Store) status(err error) *snapshotv1.Status {
 		Routing:        s.routing,
 		Csr:            s.Mesh.Csr(),
 		MeshReady:      s.Mesh.Ready(),
+	}
+	if s.Latency != nil {
+		st.Latency = s.Latency()
 	}
 	if err != nil {
 		st.Error = err.Error()

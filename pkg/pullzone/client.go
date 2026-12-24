@@ -26,6 +26,7 @@ type Client struct {
 	self    string
 	regions []*snapshotv1.Region
 	down    map[string]time.Time
+	probes  map[string]*probeState
 }
 
 // NewClient dials other regions on the same port as this node's mesh listener.
@@ -39,9 +40,10 @@ func NewClient(node *mesh.Node, meshAddr string) (*Client, error) {
 	dialer := &net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}
 
 	return &Client{
-		node: node,
-		port: port,
-		down: map[string]time.Time{},
+		node:   node,
+		port:   port,
+		down:   map[string]time.Time{},
+		probes: map[string]*probeState{},
 		transport: &http.Transport{
 			DialContext:     dialer.DialContext,
 			TLSClientConfig: node.ClientTLS(false),
@@ -54,6 +56,13 @@ func NewClient(node *mesh.Node, meshAddr string) (*Client, error) {
 func (cl *Client) Update(r *snapshotv1.Regions) {
 	cl.mu.Lock()
 	cl.self, cl.regions = r.Self, r.Regions
+	for code := range cl.probes {
+		if !cl.listedLocked(code) {
+			delete(cl.probes, code)
+			metricUp.DeleteLabelValues(code)
+			metricRtt.DeleteLabelValues(code)
+		}
+	}
 	cl.mu.Unlock()
 	log.WithFields(log.Fields{"self": r.Self, "regions": len(r.Regions)}).Info("Regions updated")
 }
@@ -107,11 +116,15 @@ func (cl *Client) candidates(regions []string) []*snapshotv1.Region {
 	now := time.Now()
 	var out []*snapshotv1.Region
 	for _, region := range cl.regions {
-		if slices.Contains(regions, region.Code) && now.After(cl.down[region.Code]) {
+		if slices.Contains(regions, region.Code) && now.After(cl.down[region.Code]) && !cl.probes[region.Code].isDown() {
 			out = append(out, region)
 		}
 	}
 	return out
+}
+
+func (cl *Client) listedLocked(code string) bool {
+	return slices.ContainsFunc(cl.regions, func(region *snapshotv1.Region) bool { return region.Code == code })
 }
 
 func (cl *Client) markDown(code string) {

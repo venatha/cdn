@@ -322,6 +322,7 @@ func (a *Agent) report() *snapshotv1.AgentReport {
 		Ready:          st.GetReady(),
 		Error:          st.GetError(),
 		Csr:            st.GetCsr(),
+		Latency:        st.GetLatency(),
 	}
 	if st.GetMeshReady() {
 		r.PeerAddr = st.GetPeerAddr()

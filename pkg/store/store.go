@@ -48,6 +48,7 @@ type Store struct {
 	OnWipe    func()
 	OnMembers func(m *snapshotv1.Members)
 	OnRegions func(r *snapshotv1.Regions)
+	Latency   func() []*snapshotv1.Latency
 
 	snapshotv1.UnimplementedEdgeServer
 }

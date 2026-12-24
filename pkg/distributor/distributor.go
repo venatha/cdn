@@ -49,6 +49,7 @@ type Distributor struct {
 	started         time.Time
 	routing         map[string]*snapshotv1.Routing
 	regions         map[string]*snapshotv1.Regions
+	rtt             map[string]map[string]time.Duration
 	ca              *mesh.CA
 
 	purgeSeq atomic.Uint64

@@ -5,14 +5,15 @@ import (
 	"cdn/pkg/snapshot/snapshotv1"
 	"math"
 	"sort"
+	"time"
 
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/protobuf/proto"
 )
 
 // regionUpdates builds each region's routing and its list of other enabled regions with unicast addresses, nearest first.
-// Regions without coordinates sort after those with.
-func regionUpdates(prefixes []string, regions []database.Region) (map[string]*snapshotv1.Routing, map[string]*snapshotv1.Regions) {
+// Regions with a measured round trip sort first by it, the rest by distance, with those without coordinates last.
+func regionUpdates(prefixes []string, regions []database.Region, rtt map[string]map[string]time.Duration) (map[string]*snapshotv1.Routing, map[string]*snapshotv1.Regions) {
 	routing := map[string]*snapshotv1.Routing{}
 	lists := map[string]*snapshotv1.Regions{}
 	for _, self := range regions {
@@ -24,7 +25,16 @@ func regionUpdates(prefixes []string, regions []database.Region) (map[string]*sn
 				others = append(others, other)
 			}
 		}
+		measured := rtt[self.Id]
 		sort.SliceStable(others, func(i, j int) bool {
+			a, aok := measured[others[i].Code]
+			b, bok := measured[others[j].Code]
+			if aok != bok {
+				return aok
+			}
+			if aok {
+				return a < b
+			}
 			return distance(self, others[i]) < distance(self, others[j])
 		})
 

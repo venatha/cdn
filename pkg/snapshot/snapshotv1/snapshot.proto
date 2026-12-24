@@ -124,6 +124,12 @@ message Region {
   repeated string addrs = 2;
 }
 
+// Latency is a node's median round trip to a region's mesh listener.
+message Latency {
+  string region = 1;
+  uint32 rtt_us = 2;
+}
+
 // Mesh carries the CA bundle nodes trust (the first certificate signs) and, in reply to a csr, the node's certificate.
 message Mesh {
   bytes ca_pem = 1;
@@ -139,6 +145,7 @@ message Status {
   Routing routing = 6;
   bytes csr = 7;
   bool mesh_ready = 8;
+  repeated Latency latency = 9;
 }
 
 message AgentReport {
@@ -149,4 +156,5 @@ message AgentReport {
   uint64 applied_purge = 5;
   string peer_addr = 6;
   bytes csr = 7;
+  repeated Latency latency = 8;
 }
